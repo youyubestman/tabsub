@@ -4,9 +4,9 @@
 
 動画に原文と訳文を重ねて表示し、聞き取れなかった一文をサイドパネルから探して聞き直せます。音声の取得対象は、自分で選んだタブです。
 
-**[Chrome ウェブストアで TabSub を入手 ↗](https://chromewebstore.google.com/detail/ommembfohldaejfkjjpmofkieamgcpbf?hl=ja)** · [v1.3.5 の ZIP をダウンロード](https://github.com/youyubestman/tabsub/raw/refs/heads/main/release/1.3.5/TabSub-1.3.5.zip) · [プライバシーポリシー](https://tabsub-privacy.burlybrass512.chatgpt.site)
+**[v1.3.5 の ZIP をダウンロード](https://github.com/youyubestman/tabsub/raw/refs/heads/main/release/1.3.5/TabSub-1.3.5.zip)** · [プライバシーポリシー](https://tabsub-privacy.burlybrass512.chatgpt.site)
 
-ストアのページが開けない場合は ZIP を展開し、`chrome://extensions/` で「デベロッパー モード」を有効にします。「パッケージ化されていない拡張機能を読み込む」から `manifest.json` があるフォルダを選びます。使用中はこのフォルダを残してください。
+ダウンロードした ZIP を展開し、`chrome://extensions/` で「デベロッパー モード」を有効にします。「パッケージ化されていない拡張機能を読み込む」から `manifest.json` があるフォルダを選びます。使用中はこのフォルダを残してください。
 
 ![動画の二言語字幕とサイドパネルの表示例](release/1.3.5/store/01-live.png)
 
