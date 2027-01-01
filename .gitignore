@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+/TabSub-*.zip
+/release/*/*-store-kit.zip
+/release/*/store/submission.md
+/release/*/store/icon128.png
+/release/*/store/privacy-policy.html
+/release/*/store/promo-*.png
+/sites/tabsub-privacy/

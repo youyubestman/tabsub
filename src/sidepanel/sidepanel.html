@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TabSub — 标签页实时双语字幕</title>
+    <link rel="stylesheet" href="./sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <!-- Top Header -->
+      <header class="header">
+        <div class="brand">
+          <img src="../../assets/icon32.png" alt="TabSub" class="brand-icon" />
+          <div class="brand-text">
+            <h1>TabSub</h1>
+            <span id="status-badge" class="status-badge is-idle">未开始</span>
+          </div>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button id="tab-btn-live" class="tab-btn is-active" data-tab="live" role="tab">
+            实时字幕
+          </button>
+          <button id="tab-btn-models" class="tab-btn" data-tab="models" role="tab">
+            本地模型<span id="tab-models-dot" class="tab-dot is-hidden"></span>
+          </button>
+          <button id="tab-btn-settings" class="tab-btn" data-tab="settings" role="tab">
+            设置
+          </button>
+        </nav>
+      </header>
+
+      <!-- Global Active Model Download / Loading Progress Host (visible on ALL tabs) -->
+      <section id="global-progress-host" class="progress-host is-hidden"></section>
+
+      <!-- Tab 1: Live Control & Transcripts -->
+      <main id="panel-live" class="panel is-active">
+        <!-- Capture Control Card -->
+        <section class="card control-card">
+          <label class="capture-mode">
+            <span>捕获模式</span>
+            <select id="capture-mode" aria-label="捕获模式" title="已授权的网站会记住此选择">
+              <option value="smart">智能跟随播放</option>
+              <option value="manual">手动 · 持续监听</option>
+            </select>
+          </label>
+          <div class="capture-row">
+            <button id="btn-toggle-capture" class="primary-btn">
+              <span class="btn-icon" id="capture-btn-icon">▶</span>
+              <span id="capture-btn-label">开始跟随</span>
+            </button>
+            <div class="meter-wrap" title="实时标签页音频电平">
+              <div class="meter-bar" data-bar="0"></div>
+              <div class="meter-bar" data-bar="1"></div>
+              <div class="meter-bar" data-bar="2"></div>
+              <div class="meter-bar" data-bar="3"></div>
+              <div class="meter-bar" data-bar="4"></div>
+            </div>
+          </div>
+
+          <div id="session-meta" class="session-meta">
+            <button id="btn-cancel-auto" type="button" hidden>关闭自动恢复</button>
+            <span id="status-detail" class="status-detail">点击开始按钮，或按 Alt+Shift+S 快速启停</span>
+          </div>
+
+          <!-- Quick language & display controls -->
+          <div class="quick-grid">
+            <label class="field-compact">
+              <span>源语言</span>
+              <select id="quick-source-lang"></select>
+            </label>
+            <label class="field-compact">
+              <span>翻译目标</span>
+              <select id="quick-target-lang"></select>
+            </label>
+          </div>
+
+          <div class="quick-bar">
+            <div class="segmented" id="display-mode-group" role="group" aria-label="字幕显示模式">
+              <button data-mode="bilingual" class="seg-btn is-active">双语</button>
+              <button data-mode="original" class="seg-btn">仅原文</button>
+              <button data-mode="translated" class="seg-btn">仅译文</button>
+            </div>
+            <label class="toggle-chip" title="控制是否在网页内显示悬浮字幕条">
+              <input type="checkbox" id="toggle-overlay" checked />
+              <span>悬浮字幕</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Chrome Built-in Model Status Banner (dynamically shown when action needed) -->
+        <section id="model-banner" class="banner is-info is-hidden"></section>
+
+        <!-- Error / Toast Banner -->
+        <section id="alert-banner" class="banner is-error is-hidden">
+          <div id="alert-text" class="banner-text"></div>
+          <button id="btn-dismiss-alert" class="banner-close" title="关闭提示">✕</button>
+        </section>
+
+        <!-- Transcript Section -->
+        <section class="transcript-section">
+          <div class="transcript-toolbar">
+            <div class="history-row">
+              <select id="history" aria-label="查看本地历史记录"><option value="">当前记录</option></select>
+              <button class="mini-btn" id="vocab-export" title="导出收藏的生词为 Anki TSV">Anki</button>
+            </div>
+            <div id="stats" hidden></div>
+            <div class="search-box">
+              <input
+                type="search"
+                id="search-input"
+                placeholder="搜索字幕记录..."
+                autocomplete="off"
+              />
+              <span id="count-badge" class="count-badge">0 句</span>
+            </div>
+            <div class="export-actions">
+              <button id="btn-copy-all" class="mini-btn" title="复制全部字幕">复制</button>
+              <button id="btn-export-srt" class="mini-btn" title="导出标准 SRT 字幕文件">SRT</button>
+              <button id="btn-export-txt" class="mini-btn" title="导出纯文本">TXT</button>
+              <button id="btn-export-md" class="mini-btn" title="导出 Markdown 笔记">MD</button>
+              <button id="btn-clear" class="mini-btn is-danger" title="清空当前记录">清空</button>
+            </div>
+          </div>
+
+          <div id="transcript-list" class="transcript-list">
+            <div id="empty-state" class="empty-state">
+              <div class="empty-icon">🎙️</div>
+              <div class="empty-title">准备就绪</div>
+              <div class="empty-desc">
+                打开任意包含音频的视频、播客或会议标签页，点击上方「开始跟随」即可生成实时双语字幕。
+              </div>
+              <div class="empty-tips">
+                <div>默认优先使用 <strong>Chrome 内置端侧识别 + 内置翻译</strong>（免费无 Key）</div>
+                <div>可在顶部 <strong>「本地模型」</strong> 中提前下载与管理各语种模型，或在 <strong>「设置」</strong> 切换云端引擎</div>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-scroll-bottom" class="scroll-bottom-btn is-hidden">
+            ↓ 回到最新字幕
+          </button>
+        </section>
+      </main>
+
+      <!-- Tab 2: Local Model Management -->
+      <main id="panel-models" class="panel scrollable-panel">
+        <!-- Overview & Environment Card -->
+        <section class="card settings-card">
+          <div class="section-header-row">
+            <h2 class="section-title">浏览器端侧模型概览</h2>
+            <button id="btn-refresh-models" class="mini-btn">↻ 刷新状态</button>
+          </div>
+
+          <div class="env-pills">
+            <div class="env-pill">
+              <span class="env-pill-label">端侧语音</span>
+              <span id="env-asr-pill" class="model-pill is-muted">检测中</span>
+            </div>
+            <div class="env-pill">
+              <span class="env-pill-label">端侧翻译</span>
+              <span id="env-trans-pill" class="model-pill is-muted">检测中</span>
+            </div>
+            <div class="env-pill">
+              <span class="env-pill-label">语种检测</span>
+              <span id="env-det-pill" class="model-pill is-muted">检测中</span>
+            </div>
+          </div>
+
+          <div class="summary-bar">
+            <span id="summary-asr-count">语音包：--</span>
+            <span class="summary-sep">·</span>
+            <span id="summary-trans-count">翻译模型：--</span>
+          </div>
+        </section>
+
+        <!-- Local ASR Models List -->
+        <section class="card settings-card">
+          <div class="section-header-row">
+            <h2 class="section-title">1. 本地语音识别模型（Chrome SODA）</h2>
+            <div class="filter-group" id="asr-filter-group">
+              <button class="filter-btn is-active" data-filter="all">全部</button>
+              <button class="filter-btn" data-filter="installed">已安装</button>
+              <button class="filter-btn" data-filter="downloadable">可下载</button>
+            </div>
+          </div>
+
+          <div id="asr-model-list" class="model-list"></div>
+
+          <form id="form-add-asr-lang" class="inline-add-form">
+            <input
+              type="text"
+              id="input-custom-asr-lang"
+              placeholder="添加其他 BCP-47 语种，如 en-AU / yue-Hant-HK"
+              autocomplete="off"
+            />
+            <button type="submit" class="mini-btn">添加检测</button>
+          </form>
+        </section>
+
+        <!-- Local Translation Models List -->
+        <section class="card settings-card">
+          <div class="section-header-row">
+            <h2 class="section-title">2. 本地翻译模型（Chrome Translator）</h2>
+            <div class="filter-group" id="trans-filter-group">
+              <button class="filter-btn is-active" data-filter="all">全部</button>
+              <button class="filter-btn" data-filter="installed">已安装</button>
+              <button class="filter-btn" data-filter="downloadable">可下载</button>
+            </div>
+          </div>
+
+          <div id="trans-model-list" class="model-list"></div>
+
+          <form id="form-add-trans-pair" class="inline-add-pair">
+            <select id="add-pair-src" title="源语言"></select>
+            <span class="pair-arrow">→</span>
+            <select id="add-pair-tgt" title="目标语言"></select>
+            <button type="submit" class="mini-btn">添加</button>
+          </form>
+        </section>
+
+        <!-- System Cleanup & Chrome Internals -->
+        <section class="card settings-card">
+          <h2 class="section-title">3. 系统存储与模型清理</h2>
+          <p class="hint">
+            Chrome 端侧模型由浏览器统一托管（暂未向扩展开放直接删除系统文件的接口）。如需查看磁盘占用、手动更新或卸载已下载的语言包，可一键跳转 Chrome 内置管理页：
+          </p>
+          <div class="chrome-links-grid">
+            <button type="button" class="mini-btn chrome-link-btn" data-chrome-url="chrome://settings/captions">
+              语音包增删设置
+            </button>
+            <button type="button" class="mini-btn chrome-link-btn" data-chrome-url="chrome://on-device-translation-internals">
+              翻译模型包管理
+            </button>
+            <button type="button" class="mini-btn chrome-link-btn" data-chrome-url="chrome://components">
+              SODA 组件更新
+            </button>
+            <button type="button" class="mini-btn chrome-link-btn" data-chrome-url="chrome://on-device-internals">
+              端侧 AI 状态诊断
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Tab 3: Settings (ASR, Translator, Overlay Style) -->
+      <main id="panel-settings" class="panel scrollable-panel">
+        <section class="card settings-card">
+          <h3 class="section-title">字幕与学习</h3>
+          <label><input id="keep-history" type="checkbox"> 在本机保存会话和页面地址，直到手动清空</label>
+          <label><input id="remember-site" type="checkbox"> 按网站记忆字幕样式</label>
+          <label class="field">时间偏移（毫秒，正值延后，负值提前）
+            <input id="offset" type="number" min="-10000" max="10000" step="100">
+            <small>调整时间戳、导出和跳转。实时悬浮字幕仅支持延后。</small>
+          </label>
+          <label class="field">术语表（Whisper、OpenAI 实时转写和兼容翻译）
+            <textarea id="glossary" maxlength="1200" rows="3" placeholder="每行一个术语或译法，如 TabSub → 双语字幕"></textarea>
+          </label>
+          <label class="field">翻译估算单价（美元 / 百万 token，0 关闭）
+            <input id="price" type="number" min="0" step="0.01">
+          </label>
+          <button class="mini-btn" id="clear-words">清空收藏的生词</button>
+        </section>
+        <!-- ASR Engine Settings -->
+        <section class="card settings-card">
+          <h2 class="section-title">1. 语音识别（ASR）引擎</h2>
+
+          <label class="field">
+            <span>选择识别引擎</span>
+            <select id="set-asr-engine">
+              <option value="chrome-builtin">Chrome 内置端侧识别（默认 · 免费免 Key）</option>
+              <option value="openai-realtime">OpenAI Realtime 流式转写（低延迟 WebSocket）</option>
+              <option value="deepgram">Deepgram 流式 API（低延迟高精度）</option>
+              <option value="whisper-api">OpenAI 兼容 Whisper API（含 Groq / 本地服务）</option>
+            </select>
+          </label>
+
+          <!-- Chrome Built-in ASR Panel -->
+          <div id="asr-cfg-chrome" class="sub-panel">
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-chrome-local" />
+              <span>强制端侧本地处理（<code>processLocally</code>，离线且隐私，需 Chrome 139+）</span>
+            </label>
+            <div class="env-status-row">
+              <span id="chrome-asr-status" class="env-status-text">正在检测浏览器端侧语音能力...</span>
+              <div class="inline-btn-group">
+                <button id="btn-install-asr-pack" class="mini-btn is-accent is-hidden">
+                  下载语音包
+                </button>
+                <button type="button" class="mini-btn btn-goto-models">管理模型</button>
+              </div>
+            </div>
+            <p class="hint">
+              提示：Chrome 内置识别需要指定明确源语言（暂不支持自动检测），首次使用新语种需点击下载语言包。
+            </p>
+          </div>
+
+          <!-- OpenAI Realtime Transcription Panel -->
+          <div id="asr-cfg-openai-realtime" class="sub-panel is-hidden">
+            <label class="field">
+              <span>API Base URL（支持官方或兼容中转）</span>
+              <input
+                type="url"
+                id="set-oai-rt-url"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>OpenAI API Key</span>
+              <input
+                type="password"
+                id="set-oai-rt-key"
+                placeholder="sk-..."
+                autocomplete="off"
+              />
+            </label>
+            <div class="two-col">
+              <label class="field">
+                <span>实时转写模型</span>
+                <select id="set-oai-rt-model">
+                  <option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe（推荐 · 性价比）</option>
+                  <option value="gpt-4o-transcribe">gpt-4o-transcribe（高精度）</option>
+                  <option value="gpt-live-transcribe">gpt-live-transcribe（极低延迟）</option>
+                  <option value="whisper-1">whisper-1</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>停顿断句 (毫秒)</span>
+                <input type="number" id="set-oai-rt-silence" min="200" max="2000" step="100" />
+              </label>
+            </div>
+            <label class="field">
+              <span>专业术语提示词 Prompt（可选）</span>
+              <input
+                type="text"
+                id="set-oai-rt-prompt"
+                placeholder="例如：Kubernetes, PyTorch, TypeScript"
+                autocomplete="off"
+              />
+            </label>
+            <p class="hint">
+              使用 <code>wss://.../realtime?intent=transcription</code> 专有转写通道（24kHz PCM 流），支持源语言选为「自动检测」，并自动通过 <code>/realtime/client_secrets</code> 签发临时令牌。
+            </p>
+          </div>
+
+          <!-- Deepgram Panel -->
+          <div id="asr-cfg-deepgram" class="sub-panel is-hidden">
+            <label class="field">
+              <span>Deepgram API Key</span>
+              <input
+                type="password"
+                id="set-dg-key"
+                placeholder="输入 Deepgram API Key"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>模型</span>
+              <select id="set-dg-model">
+                <option value="nova-3">nova-3（推荐 · 多语高精度）</option>
+                <option value="nova-2">nova-2（稳定通用）</option>
+                <option value="nova-2-meeting">nova-2-meeting（会议场景优化）</option>
+              </select>
+            </label>
+            <p class="hint">
+              支持 <code>sourceLang = 自动检测</code>，实时 WebSocket 流式推送与智能标点断句。
+            </p>
+          </div>
+
+          <!-- OpenAI-compatible Whisper Panel -->
+          <div id="asr-cfg-whisper" class="sub-panel is-hidden">
+            <div class="preset-row">
+              <span class="preset-label">快捷预设：</span>
+              <button type="button" class="chip-btn" data-whisper-preset="openai">OpenAI</button>
+              <button type="button" class="chip-btn" data-whisper-preset="groq">Groq 极速</button>
+              <button type="button" class="chip-btn" data-whisper-preset="local">本地服务</button>
+            </div>
+            <label class="field">
+              <span>API Base URL</span>
+              <input
+                type="url"
+                id="set-whisper-url"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>API Key（本地 localhost 服务可留空）</span>
+              <input
+                type="password"
+                id="set-whisper-key"
+                placeholder="sk-... 或留空"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>模型名称</span>
+              <input
+                type="text"
+                id="set-whisper-model"
+                placeholder="whisper-1 / whisper-large-v3-turbo"
+              />
+            </label>
+            <div class="two-col">
+              <label class="field">
+                <span>最长切片 (秒)</span>
+                <input type="number" id="set-whisper-max-sec" min="3" max="20" step="1" />
+              </label>
+              <label class="field">
+                <span>停顿断句 (毫秒)</span>
+                <input type="number" id="set-whisper-silence" min="300" max="2000" step="100" />
+              </label>
+            </div>
+            <p class="hint">
+              内置语音能量检测（VAD），自动跳过静音段并按自然停顿切片上传，兼容 OpenAI / Groq / faster-whisper-server / whisper.cpp。
+            </p>
+          </div>
+        </section>
+
+        <!-- Translation Engine Settings -->
+        <section class="card settings-card">
+          <h2 class="section-title">2. 双语实时翻译引擎</h2>
+
+          <label class="field">
+            <span>选择翻译引擎</span>
+            <select id="set-translator-engine">
+              <option value="chrome-builtin">Chrome 内置端侧翻译（默认 · 免费免 Key）</option>
+              <option value="openai-compat">OpenAI 兼容模型（OpenAI / DeepSeek / Ollama）</option>
+              <option value="disabled">关闭翻译（仅显示原语言字幕）</option>
+            </select>
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-translate-interim" />
+            <span>同步翻译正在说出的临时字幕（关闭后仅在整句确认时翻译，更省额度）</span>
+          </label>
+
+          <!-- Chrome Built-in Translator Panel -->
+          <div id="trans-cfg-chrome" class="sub-panel">
+            <div class="env-status-row">
+              <span id="chrome-trans-status" class="env-status-text">正在检测 Chrome 内置翻译...</span>
+              <div class="inline-btn-group">
+                <button id="btn-install-trans-model" class="mini-btn is-accent is-hidden">
+                  下载翻译模型
+                </button>
+                <button type="button" class="mini-btn btn-goto-models">管理模型</button>
+              </div>
+            </div>
+            <p class="hint">
+              使用桌面版 Chrome 138+ 内置的端侧 Translator API，本地低延迟、无需 API Key。
+            </p>
+          </div>
+
+          <!-- OpenAI-compatible Translator Panel -->
+          <div id="trans-cfg-openai" class="sub-panel is-hidden">
+            <div class="preset-row">
+              <span class="preset-label">快捷预设：</span>
+              <button type="button" class="chip-btn" data-trans-preset="openai">OpenAI</button>
+              <button type="button" class="chip-btn" data-trans-preset="deepseek">DeepSeek</button>
+              <button type="button" class="chip-btn" data-trans-preset="ollama">本地 Ollama</button>
+            </div>
+            <label class="field">
+              <span>API Base URL</span>
+              <input
+                type="url"
+                id="set-trans-url"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>API Key（本地 Ollama 可留空）</span>
+              <input
+                type="password"
+                id="set-trans-key"
+                placeholder="sk-... 或留空"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>模型名称</span>
+              <input type="text" id="set-trans-model" placeholder="gpt-4o-mini / deepseek-chat" />
+            </label>
+          </div>
+        </section>
+
+        <!-- AI Vocabulary & Grammar Analyzer Settings -->
+        <section class="card settings-card">
+          <h2 class="section-title">3. AI 词汇与语法分析</h2>
+
+          <label class="field">
+            <span>分析模型来源</span>
+            <select id="set-analyzer-engine">
+              <option value="auto">自动选择（优先复用已填 API Key，否则用 Chrome 端侧 AI）</option>
+              <option value="openai-compat">独立指定 OpenAI 兼容模型（OpenAI / DeepSeek / Ollama）</option>
+              <option value="chrome-builtin">仅使用 Chrome 内置端侧 AI（Gemini Nano）</option>
+            </select>
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-pause-on-analyze" checked />
+            <span>点击「分析」按钮时自动暂停当前标签页的视频 / 音频播放</span>
+          </label>
+
+          <div id="analyze-cfg-openai" class="sub-panel is-hidden">
+            <div class="preset-row">
+              <span class="preset-label">快捷预设：</span>
+              <button type="button" class="chip-btn" data-analyze-preset="openai">OpenAI</button>
+              <button type="button" class="chip-btn" data-analyze-preset="deepseek">DeepSeek</button>
+              <button type="button" class="chip-btn" data-analyze-preset="ollama">本地 Ollama</button>
+            </div>
+            <label class="field">
+              <span>API Base URL</span>
+              <input
+                type="url"
+                id="set-analyze-url"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>API Key（留空则自动复用翻译/Realtime Key，本地 Ollama 可留空）</span>
+              <input
+                type="password"
+                id="set-analyze-key"
+                placeholder="sk-... 或留空"
+                autocomplete="off"
+              />
+            </label>
+            <label class="field">
+              <span>模型名称</span>
+              <input
+                type="text"
+                id="set-analyze-model"
+                placeholder="gpt-4o-mini / deepseek-chat / qwen2.5:7b"
+              />
+            </label>
+          </div>
+          <p class="hint">
+            鼠标悬浮在「实时字幕」页的历史字幕条目上，点击右上角 <strong>✨ 分析</strong> 即可拆解该句核心词汇与语法结构。
+          </p>
+        </section>
+
+        <!-- Floating Overlay Style Settings -->
+        <section class="card settings-card">
+          <div class="section-header-row">
+            <h2 class="section-title">4. 网页悬浮字幕样式</h2>
+            <button id="btn-reset-pos" class="mini-btn">重置位置</button>
+          </div>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span>原文字号</span>
+              <span id="val-orig-size">20px</span>
+            </div>
+            <input type="range" id="set-orig-size" min="14" max="36" step="1" />
+          </label>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span>译文字号</span>
+              <span id="val-trans-size">22px</span>
+            </div>
+            <input type="range" id="set-trans-size" min="14" max="40" step="1" />
+          </label>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span>背景不透明度</span>
+              <span id="val-bg-opacity">78%</span>
+            </div>
+            <input type="range" id="set-bg-opacity" min="0.2" max="0.95" step="0.05" />
+          </label>
+
+          <label class="slider-field">
+            <div class="slider-head">
+              <span>字幕条宽度</span>
+              <span id="val-width">72%</span>
+            </div>
+            <input type="range" id="set-width" min="40" max="92" step="2" />
+          </label>
+
+          <div class="two-col">
+            <label class="field">
+              <span>最多显示句数</span>
+              <select id="set-max-lines">
+                <option value="1">1 句</option>
+                <option value="2">2 句</option>
+                <option value="3">3 句</option>
+              </select>
+            </label>
+            <div class="color-pair">
+              <label class="color-field">
+                <span>原文色</span>
+                <input type="color" id="set-orig-color" />
+              </label>
+              <label class="color-field">
+                <span>译文色</span>
+                <input type="color" id="set-trans-color" />
+              </label>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="set-overlay-locked" />
+            <span>锁定字幕鼠标穿透（点击直接透传到下方视频播放器）</span>
+          </label>
+        </section>
+
+        <!-- Shortcuts & Tips -->
+        <section class="card settings-card shortcuts-card">
+          <h2 class="section-title">快捷键与提示</h2>
+          <div class="shortcut-row">
+            <span>快速开始 / 停止当前标签页字幕</span>
+            <kbd>Alt + Shift + S</kbd>
+          </div>
+          <div class="shortcut-row">
+            <span>显示 / 隐藏页面悬浮字幕条</span>
+            <kbd>Alt + Shift + C</kbd>
+          </div>
+          <p class="hint">
+            支持在全屏视频下自动显示字幕；双击悬浮字幕条可快速居中复位。关闭侧边栏后悬浮字幕仍会继续工作。
+          </p>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast is-hidden"></div>
+    <script type="module" src="./sidepanel.js"></script>
+  </body>
+</html>
