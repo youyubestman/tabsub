@@ -1,0 +1,39 @@
+name: Publish TabSub v1.3.5
+on:
+  push:
+    tags: ['v1.3.5']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.repository == 'youyubestman/tabsub'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify packaged extension
+        working-directory: release/1.3.5
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          unzip -p TabSub-1.3.5.zip manifest.json | jq -e '.version == "1.3.5"'
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.3.5 --verify-tag --title 'TabSub v1.3.5' \
+            release/1.3.5/TabSub-1.3.5.zip release/1.3.5/SHA256SUMS.txt \
+            --notes-file - <<'NOTES'
+          Live bilingual captions for Chrome with playback-aware pausing, estimated JLPT vocabulary levels and latency indicators.
+
+          **Download [TabSub-1.3.5.zip](https://github.com/youyubestman/tabsub/releases/download/v1.3.5/TabSub-1.3.5.zip)** from Assets. Extract it, open `chrome://extensions/`, enable Developer mode and select Load unpacked. Choose the folder containing `manifest.json`.
+
+          **日本語**　TabSub-1.3.5.zip を展開し、Chrome の拡張機能ページでデベロッパー モードを有効にして、展開したフォルダを読み込んでください。
+
+          **简体中文**　下载并解压 TabSub-1.3.5.zip，在 Chrome 扩展管理页开启开发者模式，点击「加载已解压的扩展程序」，选择含 manifest.json 的目录。
+
+          [English](https://github.com/youyubestman/tabsub/blob/main/README.md) · [日本語](https://github.com/youyubestman/tabsub/blob/main/README.ja.md) · [简体中文](https://github.com/youyubestman/tabsub/blob/main/README.zh-CN.md)
+          NOTES
