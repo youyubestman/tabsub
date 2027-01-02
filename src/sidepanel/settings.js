@@ -1,3 +1,4 @@
+import { isStreaming, qwen4Endpoints } from '../shared/qwen.js';
 import { ASR_ENGINES, TRANSLATOR_ENGINES, ANALYZER_ENGINES } from '../shared/constants.js';
 import { renderDisplayModeButtons } from './capture-controls.js';
 const $ = id => document.getElementById(id);
@@ -28,7 +29,7 @@ export function createSaver(send, onError) {
 
 export function bindEndpoints(save, getSettings, notify) {
   for (const [id, service] of Object.entries({
-    'oai-rt':'openaiRealtime', whisper:'whisper', trans:'translate', analyze:'analyze',
+    'oai-rt':'openaiRealtime', 'qwen-trans':'qwenTranslate', 'qwen-analyze':'qwenAnalyze', qwen4:'qwen4', trans:'translate', analyze:'analyze',
   })) {
     const base = service + 'BaseUrl', secret = service + 'ApiKey';
     const url = document.getElementById('set-' + id + '-url');
@@ -44,6 +45,10 @@ export function bindEndpoints(save, getSettings, notify) {
         const value = endpoint(url.value.trim());
         const target = new URL(value);
         const origins = [target.protocol + '//' + target.hostname + '/*'];
+        if (service === 'qwen4') {
+          const {ws} = qwen4Endpoints(value);
+          if (isStreaming($('set-qwen-mode').value)) origins.push(new URL(ws).origin + '/*');
+        }
         if (!await chrome.permissions.request({origins})) throw Error('未授权，继续使用原地址');
         await save({[base]:value});
         if (getSettings()[base] !== value) return;
@@ -69,9 +74,7 @@ export function fillForm(settings) {
   $('keep-history').checked = settings.keepHistory;
   $('remember-site').checked = settings.rememberSite;
   $('offset').value = settings.offsetMs;
-  $('glossary').value = settings.glossary;
-  $('price').value = settings.pricePerMillion;
-  for (const id of ['oai-rt','whisper','trans','analyze']) $('set-' + id + '-key').disabled = false;
+  for (const id of ['oai-rt','qwen-trans','qwen-analyze','qwen4','trans','analyze']) $('set-' + id + '-key').disabled = false;
   // ASR
   $('set-asr-engine').value = settings.asrEngine;
   $('set-chrome-local').checked = settings.chromeAsrProcessLocally !== false;
@@ -80,14 +83,17 @@ export function fillForm(settings) {
   $('set-oai-rt-model').value = settings.openaiRealtimeModel || 'gpt-4o-mini-transcribe';
   $('set-oai-rt-silence').value = settings.openaiRealtimeSilenceMs || 500;
   $('set-oai-rt-prompt').value = settings.openaiRealtimePrompt || '';
-  $('set-dg-key').value = settings.deepgramApiKey || '';
-  $('set-dg-model').value = settings.deepgramModel || 'nova-3';
-  $('set-whisper-url').value = settings.whisperBaseUrl || 'https://api.openai.com/v1';
-  $('set-whisper-key').value = settings.whisperApiKey || '';
-  $('set-whisper-model').value = settings.whisperModel || 'whisper-1';
-  $('set-whisper-max-sec').value = settings.whisperChunkMaxSec || 8;
-  $('set-whisper-silence').value = settings.whisperSilenceMs || 700;
+  $('set-qwen-mode').value = settings.qwenMode;
+  $('set-qwen4-url').value = settings.qwen4BaseUrl;
+  $('set-qwen4-key').value = settings.qwen4ApiKey;
+  $('set-qwen-max-sec').value = settings.qwenChunkMaxSec;
+  $('set-qwen-silence').value = settings.qwenSilenceMs;
 
+  for (const [id,service] of [['trans','qwenTranslate'],['analyze','qwenAnalyze']]) {
+    $('set-qwen-'+id+'-url').value = settings[service+'BaseUrl'];
+    $('set-qwen-'+id+'-key').value = settings[service+'ApiKey'];
+    $('set-qwen-'+id+'-model').value = settings[service+'Model'];
+  }
   // Translator
   $('set-translator-engine').value = settings.translatorEngine;
   $('set-translate-interim').checked = settings.translateInterim !== false;
@@ -125,9 +131,16 @@ export function showEnginePanels(settings) {
     'is-hidden',
     settings.asrEngine !== ASR_ENGINES.OPENAI_REALTIME
   );
-  $('asr-cfg-deepgram').classList.toggle('is-hidden', settings.asrEngine !== ASR_ENGINES.DEEPGRAM);
-  $('asr-cfg-whisper').classList.toggle('is-hidden', settings.asrEngine !== ASR_ENGINES.WHISPER_API);
+  $('asr-cfg-qwen').classList.toggle('is-hidden', settings.asrEngine !== ASR_ENGINES.QWEN);
+  const mode = settings.qwenMode || 'precise';
+  $('qwen-duration').classList.toggle('is-hidden',isStreaming(mode));
+  $('qwen-mode-note').textContent = ({
+    fast:'qwen-audio-4-asr-streaming · 持续发送音频，边说边显示。',
+    precise:'qwen-audio-4-asr · 按停顿上传 WAV 音频，返回整句。',
+  })[mode] || '';
 
+  $('trans-cfg-qwen').classList.toggle('is-hidden', settings.translatorEngine !== TRANSLATOR_ENGINES.QWEN);
+  $('analyze-cfg-qwen').classList.toggle('is-hidden', settings.analyzerEngine !== ANALYZER_ENGINES.QWEN);
   $('trans-cfg-chrome').classList.toggle(
     'is-hidden',
     settings.translatorEngine !== TRANSLATOR_ENGINES.CHROME_BUILTIN

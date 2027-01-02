@@ -1,3 +1,5 @@
+import { isStreaming } from '../shared/qwen.js';
+import { QwenStreamingEngine } from './asr/qwen-streaming.js';
 import { RequestTimer, FirstTextTimer } from './latency.js';
 import { TranslationScheduler } from './translator/scheduler.js';
 import {
@@ -8,8 +10,7 @@ import {
 } from '../shared/constants.js';
 import { ChromeBuiltinAsrEngine } from './asr/builtin-asr.js';
 import { OpenAIRealtimeAsrEngine } from './asr/openai-realtime-asr.js';
-import { DeepgramAsrEngine } from './asr/deepgram-asr.js';
-import { WhisperApiAsrEngine } from './asr/whisper-asr.js';
+import { QwenAsrEngine } from './asr/qwen-asr.js';
 import { ChromeBuiltinTranslator } from './translator/builtin-translator.js';
 import { OpenAICompatTranslator } from './translator/openai-translator.js';
 
@@ -24,7 +25,7 @@ function publishLatency(key) {
   };
 }
 const streaming = new FirstTextTimer(publishLatency('firstText'));
-const whisper = new RequestTimer(publishLatency('whisper'));
+const asrRequest = new RequestTimer(publishLatency('asrRequest'));
 const translation = new RequestTimer(publishLatency('translation'));
 
 function usage(data) {
@@ -111,7 +112,7 @@ function createTranslator(settings) {
   ) {
     return null;
   }
-  if (settings.translatorEngine === TRANSLATOR_ENGINES.OPENAI_COMPAT) {
+  if ([TRANSLATOR_ENGINES.OPENAI_COMPAT, TRANSLATOR_ENGINES.QWEN].includes(settings.translatorEngine)) {
     return new OpenAICompatTranslator(settings, onWarning, usage, translation);
   }
   return new ChromeBuiltinTranslator(onWarning, onProgress);
@@ -172,16 +173,17 @@ function attachWorklet(targetSampleRate) {
 function createAsrEngine(settings) {
   delete metrics.segmentMs;
   streaming.reset();
-  whisper.reset();
+  asrRequest.reset();
   const id = engineId = crypto.randomUUID();
   const current = fn => (...args) => { if (id === engineId && isRunning) fn(...args); };
   const common = {
     settings,
     mediaStream,
     sessionStartTime,
-    requestTimer: whisper,
+    requestTimer: asrRequest,
     onTranscript: current(item => {
-      if (!suspended && (settings.asrEngine === ASR_ENGINES.DEEPGRAM || settings.asrEngine === ASR_ENGINES.OPENAI_REALTIME)) {
+      if (!suspended && ((settings.asrEngine === ASR_ENGINES.QWEN && isStreaming(settings.qwenMode)) ||
+          settings.asrEngine === ASR_ENGINES.OPENAI_REALTIME)) {
         streaming.result(item);
       }
       handleTranscriptFromAsr({...item, id:id + ":" + item.id});
@@ -197,11 +199,8 @@ function createAsrEngine(settings) {
   if (settings.asrEngine === ASR_ENGINES.OPENAI_REALTIME) {
     return new OpenAIRealtimeAsrEngine(common);
   }
-  if (settings.asrEngine === ASR_ENGINES.DEEPGRAM) {
-    return new DeepgramAsrEngine(common);
-  }
-  if (settings.asrEngine === ASR_ENGINES.WHISPER_API) {
-    return new WhisperApiAsrEngine(common);
+  if (settings.asrEngine === ASR_ENGINES.QWEN) {
+    return isStreaming(settings.qwenMode) ? new QwenStreamingEngine(common) : new QwenAsrEngine(common);
   }
   return new ChromeBuiltinAsrEngine(common);
 }
@@ -408,21 +407,23 @@ async function applySettingsHotUpdate(newSettings) {
     prev.openaiRealtimeModel !== newSettings.openaiRealtimeModel ||
     prev.openaiRealtimePrompt !== newSettings.openaiRealtimePrompt ||
     prev.openaiRealtimeSilenceMs !== newSettings.openaiRealtimeSilenceMs ||
-    prev.deepgramApiKey !== newSettings.deepgramApiKey ||
-    prev.deepgramModel !== newSettings.deepgramModel ||
-    prev.whisperBaseUrl !== newSettings.whisperBaseUrl ||
-    prev.whisperApiKey !== newSettings.whisperApiKey ||
-    prev.whisperModel !== newSettings.whisperModel ||
-    (prev.glossary !== newSettings.glossary && newSettings.asrEngine === ASR_ENGINES.OPENAI_REALTIME);
+    (newSettings.asrEngine === ASR_ENGINES.QWEN && (
+      prev.qwenMode !== newSettings.qwenMode ||
+      prev.qwen4BaseUrl !== newSettings.qwen4BaseUrl ||
+      prev.qwen4ApiKey !== newSettings.qwen4ApiKey ||
+      prev.qwenSilenceMs !== newSettings.qwenSilenceMs
+    ));
   currentSettings = newSettings;
 
   // Rebuild translator if translation engine or display mode changed
   const translatorChanged =
     prev.sourceLang !== newSettings.sourceLang ||
     prev.targetLang !== newSettings.targetLang ||
-    prev.glossary !== newSettings.glossary ||
     prev.translatorEngine !== newSettings.translatorEngine ||
     prev.displayMode !== newSettings.displayMode ||
+    prev.qwenTranslateBaseUrl !== newSettings.qwenTranslateBaseUrl ||
+    prev.qwenTranslateApiKey !== newSettings.qwenTranslateApiKey ||
+    prev.qwenTranslateModel !== newSettings.qwenTranslateModel ||
     prev.translateBaseUrl !== newSettings.translateBaseUrl ||
     prev.translateApiKey !== newSettings.translateApiKey ||
     prev.translateModel !== newSettings.translateModel;
@@ -469,7 +470,7 @@ async function setPlayback({playing, reset, startTime, phase, detail}) {
     interimAbortController?.abort();
     sendMsg({type:MSG.OFFSCREEN_AUDIO_LEVEL, level:0});
     if (phase === 'paused') {
-      // Do not flush a new Whisper request or wait for a cloud response on pause.
+      // Do not flush a new audio request or wait for a cloud response on pause.
       engineId = null;
       asrEngine?.stop();
       asrEngine = null;
@@ -494,7 +495,7 @@ async function setPlayback({playing, reset, startTime, phase, detail}) {
     engineId = null;
     asrEngine?.stop();
     asrEngine = null;
-    whisper.reset();
+    asrRequest.reset();
     lastPartial = null;
     if (reset || startTime) resetTranslator(currentSettings);
     if (startTime) {
@@ -539,7 +540,7 @@ async function stopCapturePipeline(drain = false) {
   }
   engineId = null;
   streaming.reset();
-  whisper.reset();
+  asrRequest.reset();
   translation.reset();
   isRunning = false;
   clearTimeout(interimTimer);

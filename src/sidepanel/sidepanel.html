@@ -252,12 +252,6 @@
             <input id="offset" type="number" min="-10000" max="10000" step="100">
             <small>调整时间戳、导出和跳转。实时悬浮字幕仅支持延后。</small>
           </label>
-          <label class="field">术语表（Whisper、OpenAI 实时转写和兼容翻译）
-            <textarea id="glossary" maxlength="1200" rows="3" placeholder="每行一个术语或译法，如 TabSub → 双语字幕"></textarea>
-          </label>
-          <label class="field">翻译估算单价（美元 / 百万 token，0 关闭）
-            <input id="price" type="number" min="0" step="0.01">
-          </label>
           <button class="mini-btn" id="clear-words">清空收藏的生词</button>
         </section>
         <!-- ASR Engine Settings -->
@@ -269,8 +263,7 @@
             <select id="set-asr-engine">
               <option value="chrome-builtin">Chrome 内置端侧识别（默认 · 免费免 Key）</option>
               <option value="openai-realtime">OpenAI Realtime 流式转写（低延迟 WebSocket）</option>
-              <option value="deepgram">Deepgram 流式 API（低延迟高精度）</option>
-              <option value="whisper-api">OpenAI 兼容 Whisper API（含 Groq / 本地服务）</option>
+              <option value="qwen-asr">千问AI</option>
             </select>
           </label>
 
@@ -321,7 +314,6 @@
                   <option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe（推荐 · 性价比）</option>
                   <option value="gpt-4o-transcribe">gpt-4o-transcribe（高精度）</option>
                   <option value="gpt-live-transcribe">gpt-live-transcribe（极低延迟）</option>
-                  <option value="whisper-1">whisper-1</option>
                 </select>
               </label>
               <label class="field">
@@ -343,78 +335,36 @@
             </p>
           </div>
 
-          <!-- Deepgram Panel -->
-          <div id="asr-cfg-deepgram" class="sub-panel is-hidden">
-            <label class="field">
-              <span>Deepgram API Key</span>
-              <input
-                type="password"
-                id="set-dg-key"
-                placeholder="输入 Deepgram API Key"
-                autocomplete="off"
-              />
-            </label>
-            <label class="field">
-              <span>模型</span>
-              <select id="set-dg-model">
-                <option value="nova-3">nova-3（推荐 · 多语高精度）</option>
-                <option value="nova-2">nova-2（稳定通用）</option>
-                <option value="nova-2-meeting">nova-2-meeting（会议场景优化）</option>
+          <div id="asr-cfg-qwen" class="sub-panel is-hidden">
+            <label class="field">识别模式
+              <select id="set-qwen-mode">
+                <option value="fast">极速模式</option>
+                <option value="precise">精准模式</option>
               </select>
             </label>
-            <p class="hint">
-              支持 <code>sourceLang = 自动检测</code>，实时 WebSocket 流式推送与智能标点断句。
-            </p>
+            <div id="qwen-native">
+              <p class="hint" id="qwen-mode-note"></p>
+              <p class="hint">请选择千问AI地域并点击「授权并应用地址」。切换到流式模式后请重新授权。音频会发送至千问AI，可能产生费用。</p>
+              <label class="field">千问AI地域
+                <select id="set-qwen4-url">
+                  <option value="https://cn-beijing.maas.qianwenaiapi.com/api/v1">北京</option>
+                  <option value="https://ap-southeast-1.maas.qianwenaiapi.com/api/v1">新加坡</option>
+                </select>
+              </label>
+              <label class="field">千问AI API Key
+                <input type="password" id="set-qwen4-key" autocomplete="off" placeholder="对应地域的千问AI密钥" />
+              </label>
+            </div>
+            <div class="two-col">
+              <label id="qwen-duration" class="field">最长片段（秒）
+                <input type="number" id="set-qwen-max-sec" min="3" max="20" />
+              </label>
+              <label class="field">静音切分（毫秒）
+                <input type="number" id="set-qwen-silence" min="300" max="2000" step="100" />
+              </label>
+            </div>
           </div>
 
-          <!-- OpenAI-compatible Whisper Panel -->
-          <div id="asr-cfg-whisper" class="sub-panel is-hidden">
-            <div class="preset-row">
-              <span class="preset-label">快捷预设：</span>
-              <button type="button" class="chip-btn" data-whisper-preset="openai">OpenAI</button>
-              <button type="button" class="chip-btn" data-whisper-preset="groq">Groq 极速</button>
-              <button type="button" class="chip-btn" data-whisper-preset="local">本地服务</button>
-            </div>
-            <label class="field">
-              <span>API Base URL</span>
-              <input
-                type="url"
-                id="set-whisper-url"
-                placeholder="https://api.openai.com/v1"
-                autocomplete="off"
-              />
-            </label>
-            <label class="field">
-              <span>API Key（本地 localhost 服务可留空）</span>
-              <input
-                type="password"
-                id="set-whisper-key"
-                placeholder="sk-... 或留空"
-                autocomplete="off"
-              />
-            </label>
-            <label class="field">
-              <span>模型名称</span>
-              <input
-                type="text"
-                id="set-whisper-model"
-                placeholder="whisper-1 / whisper-large-v3-turbo"
-              />
-            </label>
-            <div class="two-col">
-              <label class="field">
-                <span>最长切片 (秒)</span>
-                <input type="number" id="set-whisper-max-sec" min="3" max="20" step="1" />
-              </label>
-              <label class="field">
-                <span>停顿断句 (毫秒)</span>
-                <input type="number" id="set-whisper-silence" min="300" max="2000" step="100" />
-              </label>
-            </div>
-            <p class="hint">
-              内置语音能量检测（VAD），自动跳过静音段并按自然停顿切片上传，兼容 OpenAI / Groq / faster-whisper-server / whisper.cpp。
-            </p>
-          </div>
         </section>
 
         <!-- Translation Engine Settings -->
@@ -425,6 +375,7 @@
             <span>选择翻译引擎</span>
             <select id="set-translator-engine">
               <option value="chrome-builtin">Chrome 内置端侧翻译（默认 · 免费免 Key）</option>
+              <option value="qwen">千问AI</option>
               <option value="openai-compat">OpenAI 兼容模型（OpenAI / DeepSeek / Ollama）</option>
               <option value="disabled">关闭翻译（仅显示原语言字幕）</option>
             </select>
@@ -452,6 +403,21 @@
           </div>
 
           <!-- OpenAI-compatible Translator Panel -->
+          <div id="trans-cfg-qwen" class="sub-panel is-hidden">
+            <label class="field">千问AI地域
+              <select id="set-qwen-trans-url">
+                <option value="https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1">北京</option>
+                <option value="https://ap-southeast-1.maas.qianwenaiapi.com/compatible-mode/v1">新加坡</option>
+              </select>
+            </label>
+            <label class="field">千问AI API Key
+              <input type="password" id="set-qwen-trans-key" autocomplete="off" placeholder="对应地域的密钥" />
+            </label>
+            <label class="field">对话模型
+              <input type="text" id="set-qwen-trans-model" placeholder="qwen-flash" />
+            </label>
+            <p class="hint">请先授权地址，再填写密钥。字幕与上下文会发送至千问AI，可能产生费用。</p>
+          </div>
           <div id="trans-cfg-openai" class="sub-panel is-hidden">
             <div class="preset-row">
               <span class="preset-label">快捷预设：</span>
@@ -492,6 +458,7 @@
             <span>分析模型来源</span>
             <select id="set-analyzer-engine">
               <option value="auto">自动选择（优先复用已填 API Key，否则用 Chrome 端侧 AI）</option>
+              <option value="qwen">千问AI</option>
               <option value="openai-compat">独立指定 OpenAI 兼容模型（OpenAI / DeepSeek / Ollama）</option>
               <option value="chrome-builtin">仅使用 Chrome 内置端侧 AI（Gemini Nano）</option>
             </select>
@@ -502,6 +469,21 @@
             <span>点击「分析」按钮时自动暂停当前标签页的视频 / 音频播放</span>
           </label>
 
+          <div id="analyze-cfg-qwen" class="sub-panel is-hidden">
+            <label class="field">千问AI地域
+              <select id="set-qwen-analyze-url">
+                <option value="https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1">北京</option>
+                <option value="https://ap-southeast-1.maas.qianwenaiapi.com/compatible-mode/v1">新加坡</option>
+              </select>
+            </label>
+            <label class="field">千问AI API Key
+              <input type="password" id="set-qwen-analyze-key" autocomplete="off" placeholder="对应地域的密钥" />
+            </label>
+            <label class="field">对话模型
+              <input type="text" id="set-qwen-analyze-model" placeholder="qwen-plus" />
+            </label>
+            <p class="hint">请先授权地址，再填写密钥。所选句子与上下文会发送至千问AI，可能产生费用。</p>
+          </div>
           <div id="analyze-cfg-openai" class="sub-panel is-hidden">
             <div class="preset-row">
               <span class="preset-label">快捷预设：</span>

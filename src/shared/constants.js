@@ -50,18 +50,19 @@ export const MSG = {
 export const ASR_ENGINES = {
   CHROME_BUILTIN: 'chrome-builtin',
   OPENAI_REALTIME: 'openai-realtime',
-  DEEPGRAM: 'deepgram',
-  WHISPER_API: 'whisper-api',
+  QWEN: 'qwen-asr',
 };
 
 export const TRANSLATOR_ENGINES = {
   CHROME_BUILTIN: 'chrome-builtin',
+  QWEN: 'qwen',
   OPENAI_COMPAT: 'openai-compat',
   DISABLED: 'disabled',
 };
 
 export const ANALYZER_ENGINES = {
   AUTO: 'auto',
+  QWEN: 'qwen',
   OPENAI_COMPAT: 'openai-compat',
   CHROME_BUILTIN: 'chrome-builtin',
 };
@@ -74,7 +75,7 @@ export const DISPLAY_MODES = {
 
 /**
  * Supported source languages for ASR.
- * `bcp47` is used by Chrome Web Speech API; `iso` is used by Translator / Whisper / Deepgram.
+ * `bcp47` is used by Chrome Web Speech API; `iso` is used by Translator.
  */
 export const SOURCE_LANGUAGES = [
   { code: 'en-US', iso: 'en', label: '英语 (English - US)' },
@@ -89,7 +90,7 @@ export const SOURCE_LANGUAGES = [
   { code: 'ru-RU', iso: 'ru', label: '俄语 (Русский)' },
   { code: 'pt-BR', iso: 'pt', label: '葡萄牙语 (Português)' },
   { code: 'it-IT', iso: 'it', label: '意大利语 (Italiano)' },
-  { code: 'auto', iso: 'auto', label: '自动检测 (仅云端/Whisper支持)' },
+  { code: 'auto', iso: 'auto', label: '自动检测 (仅云端支持)' },
 ];
 
 export const TARGET_LANGUAGES = [
@@ -136,8 +137,6 @@ export const DEFAULT_SETTINGS = {
   captureMode: 'smart',
   siteModes: {},
   offsetMs: 0,
-  glossary: '',
-  pricePerMillion: 0,
   siteStyles: {},
   rememberSite: false,
   keepHistory: true,
@@ -158,16 +157,17 @@ export const DEFAULT_SETTINGS = {
   openaiRealtimePrompt: '',
   openaiRealtimeSilenceMs: 500,
 
-  // Deepgram settings
-  deepgramApiKey: '',
-  deepgramModel: 'nova-3',
-
-  // OpenAI-compatible Whisper API settings (supports OpenAI / Groq / faster-whisper / whisper.cpp)
-  whisperBaseUrl: 'https://api.openai.com/v1',
-  whisperApiKey: '',
-  whisperModel: 'whisper-1',
-  whisperChunkMaxSec: 8,
-  whisperSilenceMs: 700,
+  qwenMode: 'precise',
+  qwen4BaseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/api/v1',
+  qwen4ApiKey: '',
+  qwenTranslateBaseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1',
+  qwenTranslateApiKey: '',
+  qwenTranslateModel: 'qwen-flash',
+  qwenAnalyzeBaseUrl: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1',
+  qwenAnalyzeApiKey: '',
+  qwenAnalyzeModel: 'qwen-plus',
+  qwenChunkMaxSec: 5,
+  qwenSilenceMs: 500,
 
   // Translation Engine
   translatorEngine: TRANSLATOR_ENGINES.CHROME_BUILTIN,

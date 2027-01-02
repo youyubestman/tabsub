@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TabSub — 标签页实时双语字幕",
-  "version": "1.3.5",
+  "version": "1.3.11",
   "description": "跟随当前标签页音视频播放生成实时双语字幕，支持手动持续监听、端侧识别、翻译、精读和历史导出。",
   "icons": {
     "16": "assets/icon16.png",
@@ -31,7 +31,8 @@
     "sidePanel",
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "declarativeNetRequestWithHostAccess"
   ],
   "commands": {
     "toggle-capture": {
@@ -53,13 +54,13 @@
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "optional_host_permissions": [
+    "wss://cn-beijing.maas.qianwenaiapi.com/*",
+    "wss://ap-southeast-1.maas.qianwenaiapi.com/*",
     "http://*/*",
     "https://*/*"
   ],
   "host_permissions": [
     "https://api.openai.com/*",
-    "https://api.groq.com/*",
-    "https://api.deepseek.com/*",
-    "https://api.deepgram.com/*"
+    "https://api.deepseek.com/*"
   ]
 }

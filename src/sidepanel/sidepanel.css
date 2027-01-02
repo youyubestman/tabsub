@@ -1351,7 +1351,6 @@ kbd {
 .history-row { display:flex; gap:8px; align-items:center }
 .history-row select { min-width:0; flex:1; text-overflow:ellipsis; font-size:12px }
 #stats, .settings-card small { color:var(--text-muted); font-size:11px }
-#glossary { background:var(--bg); color:var(--text); padding:8px; border:1px solid var(--border); border-radius:6px; resize:vertical }
 .transcript-list > .entry-card { flex:none }
 button.entry-time { background:transparent; border:0; padding:0; cursor:pointer; color:#93c5fd }
 button.entry-time:hover { text-decoration:underline }

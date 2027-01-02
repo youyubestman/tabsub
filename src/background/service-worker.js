@@ -1,8 +1,10 @@
+import { bindQwenAuth } from './qwen-auth.js';
 import { details, replayAt, transition } from './follow.js';
 import { isPlaybackSuspended, WINDOW_SIZE, MSG, DISPLAY_MODES } from '../shared/constants.js';
 import { forSite, loadSettings, saveSettings } from '../shared/storage.js';
 
 import { listSessions, lastLines, saveLine, deleteSession } from '../shared/history.js';
+chrome.runtime.onConnect?.addListener(bindQwenAuth);
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
 chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'});
 const MAX_TRANSCRIPTS = WINDOW_SIZE;
@@ -87,7 +89,7 @@ function queuePlayer(event) {
   playerTasks = playerTasks.then(async () => {
     await ready;
     if (!state.isCapturing || stopping || !watcher || event.token !== watcher) return;
-    if (event.tick && !replay) return;
+    if (event.tick && (!replay || player.phase !== 'playing')) return;
     const next = transition(player,event);
     if (next.changed) {
       await followCommand({playing:false,phase:'ended',detail:details.ended});
@@ -108,8 +110,10 @@ function queuePlayer(event) {
       }
       return;
     }
-    const leavingReplay = !!replay;
-    endReplay();
+    const holdReplay = replay && next.phase === 'paused' && !next.reset;
+    const leavingReplay = !!replay && !holdReplay;
+    if (holdReplay) clearInterval(replayTimer);
+    else endReplay();
     player = {key:next.key,phase:next.phase,seekPending:!next.playing && !!seekPending};
     if (next.reset || leavingReplay) clearScreen();
     if (cached) {

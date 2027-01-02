@@ -19,7 +19,7 @@ The extension interface is currently in Chinese. The labels below match the cont
 1. Pin TabSub to the toolbar. Open a video or podcast and click **TabSub** on that tab. Opening the panel alone does not start capture.
 2. Select the spoken language and translation language. The default is US English → Simplified Chinese. For Chrome speech recognition, pick a specific source language and download any requested language packs.
 3. Click **开始跟随** (Start following). If the player stays paused, press play on the page. Drag the captions to reposition them or double-click to reset.
-4. Pause to stop recognition and resume playback to reconnect. Click **停止跟随** (Stop following) to end the session and pause the player. When paused, choose **关闭自动恢复** to disarm automatic restart.
+4. Pause to stop recognition while keeping the current captions visible. Resume playback to reconnect. Click **停止跟随** (Stop following) to end the session and pause the player. When paused, choose **关闭自动恢复** to disarm automatic restart.
 
 | Shortcut | Action |
 | --- | --- |
@@ -40,15 +40,34 @@ Closing the panel or hiding captions leaves capture active. While paused, Chrome
 
 | Task | Options |
 | --- | --- |
-| Speech recognition | Chrome on-device by default, OpenAI Realtime, Deepgram or a Whisper-compatible server |
+| Speech recognition | Chrome on-device by default, OpenAI Realtime or 千问AI |
 | Translation | Chrome on-device by default, an OpenAI-compatible chat endpoint or no translation |
 | Sentence analysis | Chrome LanguageModel where available, a configured API or automatic selection |
 
-Chrome model availability varies by device and language. For local services, start a compatible Whisper server at `http://127.0.0.1:8000/v1` or Ollama at `http://127.0.0.1:11434/v1` and select an installed model. Leave the key blank for local services without authentication.
+Chrome model availability varies by device and language. For local services, start Ollama at `http://127.0.0.1:11434/v1` and select an installed model. Leave the key blank for local services without authentication.
 
 Cloud recognition sends audio to the chosen provider. Translation and analysis can send text and context. **Automatic analysis can reuse a configured cloud API even when speech recognition runs locally.** Select local engines for all three tasks to keep processing on-device. Providers may charge for requests.
 
 By default, regular windows save finalized captions, translations, page titles, URLs and timing locally in IndexedDB. Raw audio is not archived. Incognito sessions skip transcript history. Turning off history stops future saves. Select a saved session and click **清空** to delete it. Vocabulary and API keys are stored separately in local extension storage.
+
+## 千问AI speech recognition · local build 1.3.11
+
+Load the project folder or [unzip the 1.3.11 test build](release/1.3.11/TabSub-1.3.11.zip). The 1.3.5 ZIP above predates 千问AI support. In Settings, select **千问AI** and choose **识别模式**.
+
+| Mode | What happens |
+| --- | --- |
+| 极速模式 | Streams audio to `qwen-audio-4-asr-streaming` and shows interim captions. |
+| 精准模式 | Sends WAV segments to `qwen-audio-4-asr` after a pause or at the length limit. |
+
+After upgrading, the former dual mode switches to **极速模式**. It streams audio once and skips the second WAV upload. The shared glossary and translation price settings have been removed.
+
+Choose Beijing or Singapore in **千问AI地域**. Click **授权并应用地址** and enter a [千问AI](https://www.qianwenai.com/models/qwen-audio-4-asr-streaming?region=cn-beijing#api-reference) key for that region. Authorize again when switching to streaming. Keys from older Alibaba Cloud endpoints are not transferred.
+
+### 千问AI translation and study
+
+Choose **千问AI** separately under **双语实时翻译引擎** and **AI 词汇与语法分析**. Select Beijing or Singapore, click **授权并应用地址**, then enter a regional key in each section. Speech, translation and analysis keys are stored separately. Translation defaults to `qwen-flash` and can include interim captions. Analysis defaults to `qwen-plus` and sends the selected sentence, translation and nearby text when you click **分析**. Both use the [千问AI](https://platform.qianwenai.com/docs/api-reference/chat/openai-chat) and may incur charges. If the previous speech engine is unavailable after upgrading, select the source language again in Chrome on-device mode.
+
+**Privacy.** Audio and language settings go to the selected 千问AI region. Fast mode streams audio including silence. Audio is not archived. The extension uses `declarativeNetRequestWithHostAccess` and the selected WebSocket host permission to add an authorization header only to its own handshake at the exact inference URL. The temporary rule is removed after the handshake.
 
 ## Development
 

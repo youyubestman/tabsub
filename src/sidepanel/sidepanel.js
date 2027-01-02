@@ -92,7 +92,7 @@ function renderStats(m) {
     }
   }
   timing('首字估计',m.firstText);
-  timing('转写请求',m.whisper);
+  timing('转写请求',m.asrRequest);
   timing('翻译请求',m.translation);
   if (m.segmentMs != null) parts.push('分句至定稿 ' + m.segmentMs + ' ms');
   if (m.translateMs != null) parts.push('本地翻译 ' + m.translateMs + ' ms');
@@ -100,7 +100,6 @@ function renderStats(m) {
   el.title = '等待时间实时更新，完成后显示最近一次耗时。首字从首次发送疑似语音到收到首条非空字幕，含识别处理时间。接口请求从发起到响应解析完成。';
   if (m.requests) {
     parts.push(m.requests + ' 次翻译 · ' + m.tokens + ' token' + (m.missingUsage ? '（部分缺失）' : ''));
-    if (settings.pricePerMillion) parts.push('约 $' + (m.tokens * settings.pricePerMillion / 1e6).toFixed(5));
   }
   el.textContent = parts.join(' · ');
   el.hidden = !parts.length;
@@ -1486,8 +1485,6 @@ function bindEvents() {
     e.target.value = offsetMs;
     persistSettings({offsetMs});
   };
-  $('glossary').onchange = e => persistSettings({glossary:e.target.value.trim()});
-  $('price').onchange = e => persistSettings({pricePerMillion:Math.max(0,Number(e.target.value)||0)});
 
   // --- Models Tab Events ---
 
@@ -1571,50 +1568,17 @@ function bindEvents() {
     persistSettings({ openaiRealtimePrompt: e.target.value.trim() }, false)
   );
 
-  $('set-dg-key').addEventListener('input', (e) =>
-    persistSettings({ deepgramApiKey: e.target.value.trim() }, false)
-  );
-  $('set-dg-model').addEventListener('change', (e) =>
-    persistSettings({ deepgramModel: e.target.value })
-  );
-
-  $('set-whisper-model').addEventListener('input', (e) =>
-    persistSettings({ whisperModel: e.target.value.trim() }, false)
-  );
-  $('set-whisper-max-sec').addEventListener('change', (e) =>
-    persistSettings({ whisperChunkMaxSec: Math.max(3, Number(e.target.value) || 8) })
-  );
-  $('set-whisper-silence').addEventListener('change', (e) =>
-    persistSettings({ whisperSilenceMs: Math.max(300, Number(e.target.value) || 700) })
-  );
-
-  document.querySelectorAll('[data-whisper-preset]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const p = btn.dataset.whisperPreset;
-      let patch;
-      if (p === 'groq') {
-        patch = {
-          whisperBaseUrl: 'https://api.groq.com/openai/v1',
-          whisperModel: 'whisper-large-v3-turbo',
-        };
-      } else if (p === 'local') {
-        patch = {
-          whisperBaseUrl: 'http://127.0.0.1:8000/v1',
-          whisperModel: 'Systran/faster-whisper-small',
-        };
-      } else {
-        patch = {
-          whisperBaseUrl: 'https://api.openai.com/v1',
-          whisperModel: 'whisper-1',
-        };
-      }
-      if (p === 'local') {
-        if (!await chrome.permissions.request({origins:['http://127.0.0.1/*']})) return showToast('未授权本地服务');
-      }
-      await persistSettings(patch);
-      hydrateSettingsForm();
-      showToast('已应用 Whisper 预设');
-    });
+  $('set-qwen-mode').onchange = async e => {
+    await persistSettings({qwenMode:e.target.value});
+    updateEngineSubpanels();
+  };
+  $('set-qwen-trans-model').onchange = e => persistSettings({qwenTranslateModel:e.target.value.trim() || 'qwen-flash'});
+  $('set-qwen-analyze-model').onchange = e => persistSettings({qwenAnalyzeModel:e.target.value.trim() || 'qwen-plus'});
+  $('set-qwen-max-sec').onchange = e => persistSettings({
+    qwenChunkMaxSec: Math.min(20, Math.max(3, Number(e.target.value) || 5)),
+  });
+  $('set-qwen-silence').onchange = e => persistSettings({
+    qwenSilenceMs: Math.min(2000, Math.max(300, Number(e.target.value) || 500)),
   });
 
   // Settings Tab bindings — Translator

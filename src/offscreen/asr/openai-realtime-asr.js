@@ -19,7 +19,7 @@ function arrayBufferToBase64(buffer) {
 /**
  * OpenAI Realtime Transcription WebSocket ASR Engine
  * Streams 24kHz mono PCM16 over wss://<host>/v1/realtime?intent=transcription.
- * Supports `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, `whisper-1`, and `gpt-live-transcribe`.
+ * Supports `gpt-4o-mini-transcribe`, `gpt-4o-transcribe`, and `gpt-live-transcribe`.
  */
 export class OpenAIRealtimeAsrEngine {
   constructor({ settings, sessionStartTime, onTranscript, onStatus, onError }) {
@@ -88,7 +88,7 @@ export class OpenAIRealtimeAsrEngine {
     const isoLang = this._getIsoLang();
     if (isoLang) transcription.language = isoLang;
 
-    const prompt = [this.settings.openaiRealtimePrompt, this.settings.glossary].filter(Boolean).join(' ').trim();
+    const prompt = (this.settings.openaiRealtimePrompt || '').trim();
     if (prompt) transcription.prompt = prompt;
 
     const silenceMs = Math.max(200, Math.min(2000, Number(this.settings.openaiRealtimeSilenceMs) || 500));
@@ -121,7 +121,7 @@ export class OpenAIRealtimeAsrEngine {
     const transcription = { model };
     const isoLang = this._getIsoLang();
     if (isoLang) transcription.language = isoLang;
-    const prompt = [this.settings.openaiRealtimePrompt, this.settings.glossary].filter(Boolean).join(' ').trim();
+    const prompt = (this.settings.openaiRealtimePrompt || '').trim();
     if (prompt) transcription.prompt = prompt;
 
     const silenceMs = Math.max(200, Math.min(2000, Number(this.settings.openaiRealtimeSilenceMs) || 500));

@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {saveSettings,loadSettings,forSite,endpoint} from '../src/shared/storage.js';
+import {mergeSettings,saveSettings,loadSettings,forSite,endpoint} from '../src/shared/storage.js';
 import {createSaver} from '../src/sidepanel/settings.js';
 import {TranslationScheduler} from '../src/offscreen/translator/scheduler.js';
-import {WhisperApiAsrEngine} from '../src/offscreen/asr/whisper-asr.js';
 import {shifted} from '../src/sidepanel/export-controller.js';
 import {ankiText} from '../src/sidepanel/study.js';
 import {DEFAULT_SETTINGS} from '../src/shared/constants.js';
@@ -17,7 +16,7 @@ globalThis.chrome = {storage:{local:{
 }}};
 
 test('provider keys are isolated by service, origin, path and port', async()=>{
-  for(const service of ['openaiRealtime','translate','whisper','analyze']){
+  for(const service of ['openaiRealtime','qwenTranslate','qwenAnalyze','qwen4','translate','analyze']){
     const key=service+'ApiKey', base=service+'BaseUrl';
     const current=await saveSettings({[key]:'dummy'});
     for(const host of ['https://api.deepseek.com/v1','https://api.openai.com/other','https://api.openai.com:8090/v1']){
@@ -62,9 +61,9 @@ test('queue limits concurrency, caches results, cancels stale tasks',async()=>{
   assert.equal(await pending,'');
 });
 
-test('Whisper drains an in-flight request and a short trailing segment',async()=>{
+test('Qwen drains an in-flight request and a short trailing segment',async()=>{
   const rows=[];
-  const w=new WhisperApiAsrEngine({settings:{whisperBaseUrl:'http://127.0.0.1:8000/v1'},
+  const w=new QwenAsrEngine({settings:{...DEFAULT_SETTINGS,qwen4ApiKey:'dummy'},
     sessionStartTime:Date.now(),onTranscript:r=>rows.push(r)});
   await w.start();
   w._transcribeBlob=async()=>{await new Promise(r=>setTimeout(r,5));return 'speech'};
@@ -205,7 +204,8 @@ test('armed capture waits for play, stops built-in ASR on pause and ignores old 
   assert.equal(messages.filter(m=>m.type==='OFFSCREEN_TRANSCRIPT').length,2);
 });
 
-for (const provider of ['deepgram','openai-realtime']) {
+{
+  const provider = 'openai-realtime';
   test(provider + ' closes immediately on pause and reconnects only on play',async t=>{
     let handler, port;
     const messages=[], sockets=[];
@@ -233,7 +233,7 @@ for (const provider of ['deepgram','openai-realtime']) {
     t.mock.timers.enable({apis:['setTimeout','setInterval','Date'],now:1000000});
     const send=(type,patch={})=>new Promise(resolve=>handler({type,...patch},{},resolve));
     const settings={...DEFAULT_SETTINGS,asrEngine:provider,displayMode:'original',
-      deepgramApiKey:'dummy',openaiRealtimeBaseUrl:'http://localhost:8080/v1'};
+      openaiRealtimeBaseUrl:'http://localhost:8080/v1'};
     const play=()=>send('FOLLOW_PLAYBACK',{playing:true});
     const pause=()=>send('FOLLOW_PLAYBACK',{playing:false,phase:'paused'});
     assert.deepEqual(await send('OFFSCREEN_START',{settings}),{ok:true});
@@ -312,7 +312,7 @@ test('latency distinguishes concurrent requests, stale responses and first text'
   assert.equal(last.since,null);
 });
 
-test('Whisper pause aborts the live request without uploading another segment', async t=>{
+test('Qwen pause aborts without uploading another segment', async t=>{
   let handler,port;
   const requests=[];
   chrome.runtime={sendMessage:async()=>{},getURL:x=>x,onMessage:{addListener:cb=>handler=cb}};
@@ -327,20 +327,287 @@ test('Whisper pause aborts the live request without uploading another segment', 
     requests.push(signal);
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
   }));
-  await import('../src/offscreen/offscreen.js?pause-whisper');
+  await import('../src/offscreen/offscreen.js?pause-qwen');
   const send=(type,patch={})=>new Promise(resolve=>handler({type,...patch},{},resolve));
-  const settings={...DEFAULT_SETTINGS,asrEngine:'whisper-api',displayMode:'original',
-    whisperBaseUrl:'http://localhost:8000/v1',whisperChunkMaxSec:3};
+  const settings={...DEFAULT_SETTINGS,asrEngine:'qwen-asr',displayMode:'original',qwen4ApiKey:'dummy',qwenChunkMaxSec:3,
+  };
   await send('OFFSCREEN_START',{settings});
   const feed=()=>{for(let i=0;i<32;i++)port.onmessage({data:{pcm16:new ArrayBuffer(3200),rms:0.2}})};
   feed();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.length,1);
   await send('FOLLOW_PLAYBACK',{playing:false,phase:'paused'});
   assert.ok(requests[0].aborted);
   assert.equal(requests.length,1);
   await send('FOLLOW_PLAYBACK',{playing:true});
   feed();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.length,2);
   await send('FOLLOW_PLAYBACK',{playing:false,phase:'paused'});
   await send('OFFSCREEN_STOP');
+});
+
+import {QwenAsrEngine} from '../src/offscreen/asr/qwen-asr.js';
+
+test('Qwen sends inline mono WAV, maps languages and accepts final text',async t=>{
+  const requests=[], rows=[];
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    requests.push({url,init});
+    return Response.json({text:'  你好  '});
+  });
+  for (const [sourceLang,language] of [['auto',undefined],['zh-TW','zh'],['ja-JP','ja']]) {
+    const engine=new QwenAsrEngine({
+      settings:{...DEFAULT_SETTINGS,sourceLang,qwen4ApiKey:'dummy'},
+      sessionStartTime:Date.now(), onTranscript:r=>rows.push(r),onError:assert.fail,
+    });
+    await engine.start();
+    for(let i=0;i<5;i++)engine.onPcmChunk(new ArrayBuffer(3200),0);
+    assert.equal(engine.queue.length,0);
+    for(let i=0;i<5;i++)engine.onPcmChunk(new ArrayBuffer(3200),0.2);
+    for(let i=0;i<5;i++)engine.onPcmChunk(new ArrayBuffer(3200),0);
+    assert.ok(engine.pending);
+    await engine.finish();
+    engine.stop();
+    const {url,init}=requests.at(-1);
+    assert.equal(url,'https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation');
+    assert.equal(init.headers.Authorization,'Bearer dummy');
+    assert.equal(init.redirect,'error');
+    const body=JSON.parse(init.body);
+    assert.equal(body.model,'qwen-audio-4-asr');
+    assert.equal(body.parameters.language_hints?.[0],language);
+    const uri=body.input.messages[0].content[0].input_audio.data;
+    assert.match(uri,/^data:audio\/wav;base64,/);
+    const wav=Buffer.from(uri.split(',')[1],'base64');
+    assert.equal(wav.toString('ascii',0,4),'RIFF');
+    assert.equal(wav.readUInt32LE(24),16000);
+    assert.equal(wav.readUInt16LE(22),1);
+    assert.equal(rows.at(-1).original,'你好');
+    assert.equal(rows.at(-1).isFinal,true);
+  }
+  assert.equal(requests.length,3);
+});
+
+test('Qwen requires its own key and handles bad responses without exposing provider secrets',async t=>{
+  const settings={...DEFAULT_SETTINGS,translateApiKey:'other'};
+  const engine=new QwenAsrEngine({settings});
+  await assert.rejects(engine.start(),/千问AI API Key/);
+  settings.qwen4ApiKey='dummy';
+  await engine.start();
+  const responses=[new Response('dummy',{status:401}),Response.json({})];
+  t.mock.method(globalThis,'fetch',async()=>responses.shift());
+  await assert.rejects(engine._transcribeBlob(new Blob()),/^Error: HTTP 401 请检查密钥和地域$/);
+  await assert.rejects(engine._transcribeBlob(new Blob()),/转写文本/);
+  engine.stop();
+});
+
+import {QwenStreamingEngine} from '../src/offscreen/asr/qwen-streaming.js';
+import {qwen4Endpoints} from '../src/shared/qwen.js';
+import {bindQwenAuth} from '../src/background/qwen-auth.js';
+
+const nextTurn = () => new Promise(resolve=>setImmediate(resolve));
+const q4 = {...DEFAULT_SETTINGS,asrEngine:'qwen-asr',qwenMode:'fast',sourceLang:'ja-JP',
+  qwen4BaseUrl:'https://cn-beijing.maas.qianwenaiapi.com/api/v1',qwen4ApiKey:'dummy'};
+
+test('native Qwen 4 uses only the authorized workspace and reads native text',async t=>{
+  for(const url of ['http://localhost:1234','https://dashscope.aliyuncs.com.bad.test',
+    'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1','https://other.aliyuncs.com']) {
+    assert.throws(()=>qwen4Endpoints(url));
+  }
+  const engine=new QwenAsrEngine({settings:{...q4,qwenMode:'precise'}});
+  await engine.start();
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(url,'https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation');
+    const body=JSON.parse(init.body);
+    assert.equal(body.model,'qwen-audio-4-asr');
+    assert.deepEqual(body.parameters.language_hints,['ja']);
+    assert.equal(body.input.messages[0].content[0].type,'input_audio');
+    assert.equal(init.redirect,'error');
+    return Response.json({text:'確定'});
+  });
+  assert.equal(await engine._transcribeBlob(new Blob()),'確定');
+  engine.stop();
+});
+
+function eventSlot() {
+  const callbacks=[];
+  return {addListener:fn=>callbacks.push(fn),emit:value=>callbacks.forEach(fn=>fn(value))};
+}
+
+test('handshake rule is scoped to this offscreen document and removed after use',async t=>{
+  const original=globalThis.chrome;
+  const writes=[];
+  const runtime={id:'test',getURL:path=>'chrome-extension://test/'+path};
+  globalThis.chrome={runtime,storage:{local:{get:async k=>({[k]:q4})}},
+    permissions:{contains:async()=>true},
+    declarativeNetRequest:{updateSessionRules:async patch=>writes.push(patch)}};
+  t.after(()=>{globalThis.chrome=original});
+  const port={name:'qwen-handshake',sender:{id:'test',url:'https://example.org'},
+    onDisconnect:eventSlot(),postMessage:r=>{port.reply=r}};
+  bindQwenAuth(port);
+  await nextTurn();
+  assert.equal(writes.length,0);
+  port.sender.url=runtime.getURL('src/offscreen/offscreen.html');
+  bindQwenAuth(port);
+  await nextTurn();
+  const rule=writes[0].addRules[0];
+  assert.deepEqual(rule.condition.initiatorDomains,['test']);
+  assert.deepEqual(rule.condition.resourceTypes,['websocket']);
+  assert.equal(rule.condition.urlFilter,'|'+qwen4Endpoints(q4.qwen4BaseUrl).ws+'|');
+  assert.deepEqual(port.reply,{ws:qwen4Endpoints(q4.qwen4BaseUrl).ws});
+  port.onDisconnect.emit();
+  await nextTurn();
+  assert.deepEqual(writes[1],{removeRuleIds:[rule.id]});
+});
+
+async function openStream(t,qwenMode) {
+  const rows=[],errors=[],sent=[];
+  const port={onMessage:eventSlot(),onDisconnect:eventSlot(),disconnect(){this.closed=true}};
+  const original=globalThis.WebSocket, runtime=chrome.runtime;
+  t.after(()=>{globalThis.WebSocket=original; chrome.runtime=runtime});
+  chrome.runtime={connect:()=>port};
+  let socket;
+  globalThis.WebSocket=class {
+    constructor(url){socket=this;this.url=url}
+    send(data){sent.push(typeof data==='string'?JSON.parse(data):data)}
+    close(){this.closed=true}
+  };
+  const engine=new QwenStreamingEngine({settings:{...q4,qwenMode},sessionStartTime:Date.now(),
+    onTranscript:r=>rows.push(r),onStatus:()=>{},onError:(...e)=>errors.push(e)});
+  t.after(()=>engine.stop());
+  await engine.start();
+  port.onMessage.emit({ws:qwen4Endpoints(q4.qwen4BaseUrl).ws});
+  socket.onopen();
+  assert.ok(port.closed);
+  assert.equal(sent[0].payload.model,'qwen-audio-4-asr-streaming');
+  assert.deepEqual(sent[0].payload.parameters.language_hints,['ja']);
+  const event=(event,sentence)=>socket.onmessage({data:JSON.stringify({
+    header:{event,task_id:sent[0].header.task_id},payload:{output:{sentence}},
+  })});
+  const result=(id,text,end=true)=>event('result-generated',{sentence_id:id,text,
+    sentence_end:end,begin_time:(id-1)*100,end_time:end?id*100:null});
+  engine.onPcmChunk(new Int16Array(1600).fill(7).buffer);
+  assert.equal(sent.length,1);
+  event('task-started');
+  assert.equal(sent[1].byteLength,3200);
+  return {engine,event,result,rows,errors,sent,socket};
+}
+
+test('fast previews, ignores heartbeat and duplicates, drains final on finish',async t=>{
+  const {engine,event,result,rows,sent,socket}=await openStream(t,'fast');
+  event('result-generated',{heartbeat:true,sentence_id:0,text:'ignore'});
+  result(1,'テ',false);
+  const done=engine.finish();
+  assert.equal(sent.at(-1).header.action,'finish-task');
+  result(1,'テスト');
+  result(1,'duplicate');
+  event('task-finished');
+  await done;
+  assert.deepEqual(rows.map(r=>r.isFinal),[false,true]);
+  assert.equal(rows[0].id,rows[1].id);
+  assert.ok(socket.closed);
+});
+
+test('old settings keep fast captions but drop removed fields',()=>{
+  const cfg=mergeSettings({...q4,qwenMode:'dual',glossary:'old',pricePerMillion:10});
+  assert.equal(cfg.qwenMode,'fast');
+  assert.equal(cfg.asrEngine,'qwen-asr');
+  assert.equal(cfg.qwen4ApiKey,q4.qwen4ApiKey);
+  assert.ok(!('glossary' in cfg) && !('pricePerMillion' in cfg));
+});
+
+test('saving after an upgrade removes obsolete settings and preserves the selected mode',async t=>{
+  const key = 'tabsub_settings_v1';
+  const previous = data[key];
+  t.after(()=>{ data[key] = previous; });
+  data[key] = {...q4,qwenMode:'dual',glossary:'old',pricePerMillion:10};
+  assert.equal((await loadSettings()).qwenMode,'fast');
+  await saveSettings({displayMode:'translated'});
+  assert.equal(data[key].qwenMode,'fast');
+  assert.ok(!('glossary' in data[key]) && !('pricePerMillion' in data[key]));
+  await saveSettings({qwenMode:'precise'});
+  assert.equal((await loadSettings()).qwenMode,'precise');
+});
+
+test('fast mode stops immediately, ignores late events and never re-uploads audio',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected HTTP request')});
+  const {engine,result,rows,socket}=await openStream(t,'fast');
+  result(1,'一');
+  engine.stop();
+  result(2,'late');
+  await nextTurn();
+  assert.equal(fetch.mock.callCount(),0);
+  assert.ok(socket.closed);
+  assert.deepEqual(rows.map(r=>r.original),['一']);
+});
+
+test('Qianwen regions use native routes and never inherit previous provider credentials',()=>{
+  assert.equal(DEFAULT_SETTINGS.qwen4BaseUrl,q4.qwen4BaseUrl);
+  assert.equal(qwen4Endpoints(q4.qwen4BaseUrl).ws,'wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference');
+  const migrated=mergeSettings({qwen4BaseUrl:'https://dashscope-intl.aliyuncs.com/api/v1',
+    qwen4ApiKey:'old',qwenBaseUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1',qwenApiKey:'old'});
+  assert.equal(migrated.qwen4ApiKey,'');
+  assert.equal(migrated.qwenApiKey,undefined);
+  assert.equal(migrated.qwenBaseUrl,DEFAULT_SETTINGS.qwenBaseUrl);
+  assert.equal(qwen4Endpoints(migrated.qwen4BaseUrl).ws,'wss://ap-southeast-1.maas.qianwenaiapi.com/api-ws/v1/inference');
+  assert.throws(()=>qwen4Endpoints('https://dashscope.aliyuncs.com/api/v1'));
+  assert.throws(()=>qwen4Endpoints('https://cn-beijing.maas.qianwenaiapi.com.bad.test/api/v1'));
+  assert.equal(mergeSettings(q4).qwen4ApiKey,'dummy');
+});
+
+test('retired speech engines migrate to local recognition without forwarding keys',()=>{
+  for (const asrEngine of ['deepgram','qwen-asr','whisper-api']) {
+    const settings=mergeSettings({asrEngine,qwenMode:'legacy',deepgramApiKey:'old',qwenApiKey:'old',
+      sourceLang:'auto',chromeAsrProcessLocally:false});
+    assert.equal(settings.asrEngine,'chrome-builtin');
+    assert.equal(settings.chromeAsrProcessLocally,true);
+    assert.equal(settings.qwenMode,'precise');
+    assert.equal(settings.qwen4ApiKey,'');
+    assert.equal(settings.deepgramApiKey,undefined);
+    assert.equal(settings.qwenApiKey,undefined);
+  }
+  assert.equal(mergeSettings(q4).qwenMode,'fast');
+});
+
+test('Qianwen interim and final translation and JSON study use separate credentials',async t=>{
+  const {OpenAICompatTranslator}=await import('../src/offscreen/translator/openai-translator.js');
+  const {analyzeSubtitleSentence}=await import('../src/sidepanel/sentence-analyzer.js');
+  const settings={...DEFAULT_SETTINGS,sourceLang:'ja-JP',translatorEngine:'qwen',analyzerEngine:'qwen',
+    qwenTranslateApiKey:'trans',qwenAnalyzeApiKey:'study',translateApiKey:'other',analyzeApiKey:'other',
+    qwenAnalyzeBaseUrl:'https://ap-southeast-1.maas.qianwenaiapi.com/compatible-mode/v1'};
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const body=JSON.parse(init.body);
+    calls.push({url,body,auth:init.headers.Authorization});
+    const content=body.response_format ? JSON.stringify({vocabulary:[{word:'猫',jlpt:'N5'}],grammar:[{point:'です'}]}) : '是猫';
+    return Response.json({choices:[{message:{content}}]});
+  });
+  const translator=new OpenAICompatTranslator(settings);
+  for(const isFinal of [false,true]) {
+    assert.equal(await translator.translate('猫です',{targetLang:'zh-Hans',isFinal}),'是猫');
+  }
+  const study=await analyzeSubtitleSentence({sentence:'猫です',settings});
+  assert.equal(study.data.vocabulary[0].jlpt,'N5');
+  assert.equal(study.data.grammar[0].point,'です');
+  assert.deepEqual(calls.map(c=>c.auth),['Bearer trans','Bearer trans','Bearer study']);
+  assert.deepEqual(calls.map(c=>c.body.model),['qwen-flash','qwen-flash','qwen-plus']);
+  assert.deepEqual(calls[2].body.response_format,{type:'json_object'});
+  for(const [i,c] of calls.entries()){
+    assert.equal(c.url,(i===2?settings.qwenAnalyzeBaseUrl:settings.qwenTranslateBaseUrl)+'/chat/completions');
+    assert.equal(c.body.enable_thinking,false);
+  }
+  settings.qwenAnalyzeApiKey='';
+  settings.qwenTranslateApiKey='';
+  await assert.rejects(analyzeSubtitleSentence({sentence:'猫です',settings}),/千问AI分析/);
+  assert.equal(await translator.translate('猫です',{targetLang:'zh-Hans'}),'');
+  assert.equal(calls.length,3);
+});
+
+test('removed Whisper models migrate to on-device capture',()=>{
+  for(const asrEngine of ['whisper-api','openai-realtime']){
+    const cfg=mergeSettings({asrEngine,openaiRealtimeModel:'whisper-1',whisperApiKey:'old',sourceLang:'auto'});
+    assert.equal(cfg.asrEngine,'chrome-builtin');
+    assert.equal(cfg.chromeAsrProcessLocally,true);
+    assert.equal(cfg.whisperApiKey,undefined);
+    assert.equal(cfg.openaiRealtimeModel,DEFAULT_SETTINGS.openaiRealtimeModel);
+  }
 });

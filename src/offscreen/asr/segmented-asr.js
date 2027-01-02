@@ -1,25 +1,9 @@
-import { isLocalUrl } from '../../shared/storage.js';
-import { getSourceLangInfo } from '../../shared/constants.js';
-
 const SAMPLE_RATE = 16000;
 const SPEECH_RMS_THRESHOLD = 0.011;
 const MIN_SPEECH_MS = 900;
 const PRE_ROLL_CHUNKS = 3; // ~300ms pre-roll
 
-// Common Whisper hallucinations on low-energy noise/music
-const HALLUCINATION_PATTERNS = [
-  /^thank you\.?$/i,
-  /^thanks for watching\.?!*$/i,
-  /^please subscribe\.?!*$/i,
-  /^you$/i,
-  /^\.+$/,
-  /^字幕由.+提供$/,
-  /^请不吝点赞.+$/,
-  /^MBC 뉴스/i,
-  /^ご視聴ありがとうございました。?$/,
-];
-
-function encodeWavFromInt16Chunks(chunks, sampleRate = SAMPLE_RATE) {
+export function encodeWavFromInt16Chunks(chunks, sampleRate = SAMPLE_RATE) {
   let totalSamples = 0;
   for (const c of chunks) totalSamples += c.length;
 
@@ -58,11 +42,10 @@ function encodeWavFromInt16Chunks(chunks, sampleRate = SAMPLE_RATE) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-/**
- * OpenAI-compatible Whisper API ASR Engine
- * Supports OpenAI Whisper, Groq Whisper, local faster-whisper / Speaches / whisper.cpp servers.
- */
-export class WhisperApiAsrEngine {
+// Shared 16 kHz WAV segmentation, bounded upload queue and session lifecycle.
+export class SegmentedAsrEngine {
+  _isHallucination() { return false; }
+
   constructor({ settings, sessionStartTime, onTranscript, onStatus, onError, requestTimer }) {
     this.settings = settings;
     this.sessionStartTime = sessionStartTime;
@@ -87,44 +70,14 @@ export class WhisperApiAsrEngine {
     this.consecutiveErrors = 0;
   }
 
-  _getEndpoint() {
-    const base = (this.settings.whisperBaseUrl || 'https://api.openai.com/v1')
-      .trim()
-      .replace(/\/+$/, '');
-    if (base.endsWith('/audio/transcriptions')) {
-      return base;
-    }
-    return `${base}/audio/transcriptions`;
-  }
-
-  async start() {
-    const endpoint = this._getEndpoint();
-    if (!endpoint.startsWith('http://') && !endpoint.startsWith('https://')) {
-      throw new Error('Whisper API Base URL 格式不正确，请以 http:// 或 https:// 开头。');
-    }
-
-    const isLocal = isLocalUrl(endpoint);
-
-    if (!isLocal && !(this.settings.whisperApiKey || '').trim()) {
-      throw new Error('请先在设置中填写 Whisper API Key（本地服务 localhost 可留空）。');
-    }
-
-    this.running = true;
-    this.consecutiveErrors = 0;
-    this.onStatus?.(
-      'listening',
-      `Whisper API (${this.settings.whisperModel || 'whisper-1'}) 语音监听中`
-    );
-  }
-
   onPcmChunk(pcm16Buffer, rms) {
     if (!this.running) return;
 
     const samples = new Int16Array(pcm16Buffer);
     const chunkMs = (samples.length / SAMPLE_RATE) * 1000;
     const nowOffset = Math.max(0, Date.now() - this.sessionStartTime);
-    const maxChunkMs = Math.max(3000, (this.settings.whisperChunkMaxSec || 8) * 1000);
-    const targetSilenceMs = Math.max(300, this.settings.whisperSilenceMs || 700);
+    const maxChunkMs = Math.max(3000, (this.settings[this.provider + 'ChunkMaxSec'] || 8) * 1000);
+    const targetSilenceMs = Math.max(300, this.settings[this.provider + 'SilenceMs'] || 700);
 
     const isLoud = rms >= SPEECH_RMS_THRESHOLD;
 
@@ -180,7 +133,7 @@ export class WhisperApiAsrEngine {
     if (chunks.length === 0) return;
 
     this.chunkSeq += 1;
-    const id = `whisper_${this.chunkSeq}`;
+    const id = `${this.provider}_${this.chunkSeq}`;
     const wavBlob = encodeWavFromInt16Chunks(chunks, SAMPLE_RATE);
 
     this.queue.push({ id, wavBlob, startOffsetMs, endOffsetMs, peakRms });
@@ -221,65 +174,15 @@ export class WhisperApiAsrEngine {
         const msg = err?.message || String(err);
         if (this.consecutiveErrors >= 3) {
           this.running = false;
-          this.onError?.(`Whisper API 连续请求失败: ${msg}`, true);
+          this.onError?.(`${this.label} 连续请求失败: ${msg}`, true);
           break;
         } else {
-          this.onError?.(`Whisper 识别片段失败: ${msg}`, false);
+          this.onError?.(`${this.label} 识别片段失败: ${msg}`, false);
         }
       }
     }
 
     this.processingQueue = false;
-  }
-
-  _isHallucination(text, peakRms) {
-    if (peakRms < 0.025) {
-      return HALLUCINATION_PATTERNS.some((re) => re.test(text));
-    }
-    return false;
-  }
-
-  async _transcribeBlob(wavBlob) {
-    const endpoint = this._getEndpoint();
-    const formData = new FormData();
-    formData.append('file', wavBlob, 'audio.wav');
-    formData.append('model', this.settings.whisperModel || 'whisper-1');
-    if (this.settings.glossary) formData.append('prompt', this.settings.glossary);
-    formData.append('response_format', 'json');
-
-    const langInfo = getSourceLangInfo(this.settings.sourceLang);
-    if (this.settings.sourceLang && this.settings.sourceLang !== 'auto' && langInfo?.iso) {
-      const iso = langInfo.iso.split('-')[0];
-      formData.append('language', iso);
-    }
-
-    const headers = {};
-    const apiKey = (this.settings.whisperApiKey || '').trim();
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
-
-    this.abortController = new AbortController();
-    const res = await fetch(endpoint, { redirect: 'error',
-      method: 'POST',
-      headers,
-      body: formData,
-      signal: this.abortController.signal,
-    });
-
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const errJson = await res.json();
-        detail = errJson?.error?.message || JSON.stringify(errJson);
-      } catch {
-        detail = await res.text().catch(() => '');
-      }
-      throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 140)}` : ''}`);
-    }
-
-    const data = await res.json();
-    return data?.text || '';
   }
 
   async finish() {

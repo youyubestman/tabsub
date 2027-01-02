@@ -196,7 +196,7 @@
         align-items: center;
         transition: opacity 0.28s ease;
       }
-      .ts-root.is-visible.is-inactive { display:none; }
+      .ts-root.is-visible.is-inactive, .ts-root.is-paused.is-empty { display:none; }
       .ts-root.is-visible {
         display: flex;
       }
@@ -420,7 +420,7 @@
     toolbarEl.title = '拖动可移动字幕条，双击重置位置';
 
     statusDotEl = document.createElement('span');
-    containerEl.classList.toggle('is-inactive', ['paused','waiting','ended','ad','seeking'].includes(captureStatus));
+    containerEl.classList.toggle('is-inactive', ['waiting','ended','ad','seeking'].includes(captureStatus));
     statusDotEl.className = 'ts-dot';
 
     statusLabelEl = document.createElement('span');
@@ -627,7 +627,9 @@
 
   function renderStatus() {
     if (!statusDotEl || !statusLabelEl) return;
-    containerEl.classList.toggle('is-inactive', ['paused','waiting','ended','ad','seeking'].includes(captureStatus));
+    containerEl.classList.toggle('is-inactive', ['waiting','ended','ad','seeking'].includes(captureStatus));
+    containerEl.classList.toggle('is-paused', captureStatus === 'paused');
+    bumpActivityTimer();
     statusDotEl.className = `ts-dot is-${captureStatus || 'idle'}`;
     statusLabelEl.textContent = statusDetail || 'TabSub 实时字幕';
   }
@@ -636,6 +638,7 @@
     if (!containerEl) return;
     containerEl.classList.remove('is-dimmed');
     clearTimeout(idleFadeTimer);
+    if (captureStatus === 'paused') return;
     idleFadeTimer = setTimeout(() => {
       if (containerEl) containerEl.classList.add('is-dimmed');
     }, 15000);

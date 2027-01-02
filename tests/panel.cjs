@@ -130,11 +130,60 @@ const assert = require('node:assert/strict');
  await page.waitForTimeout(150);
  assert.match(await cards.first().innerText(),/译文/);
  await page.locator('#tab-btn-settings').click();
+ await page.locator('#set-asr-engine').selectOption('qwen-asr');
+ await page.locator('#asr-cfg-qwen').waitFor({state:'visible'});
+ assert.equal(await page.locator('#glossary,#price').count(),0);
+ assert.deepEqual(await page.locator('#set-qwen-mode option').allTextContents(),['极速模式','精准模式']);
+ for (const mode of ['fast','precise']) {
+   await page.locator('#set-qwen-mode').selectOption(mode);
+   await page.locator('#qwen-native').waitFor({state:'visible'});
+   await page.locator('#qwen-duration').waitFor({state:mode==='fast'?'hidden':'visible'});
+   if(mode==='fast') {
+     assert.equal(await page.locator('#set-qwen4-url').inputValue(),'https://cn-beijing.maas.qianwenaiapi.com/api/v1');
+     assert.match(await page.locator('#qwen-mode-note').innerText(),/qwen-audio-4-asr-streaming/);
+     await page.locator('#qwen-native button').click();
+   }
+ }
+ for (const [id,engine,model] of [['trans','translator','qwen-flash'],['analyze','analyzer','qwen-plus']]) {
+   await page.locator('#set-'+engine+'-engine').selectOption('qwen');
+   await page.locator('#'+id+'-cfg-qwen').waitFor({state:'visible'});
+   assert.equal(await page.locator('#set-qwen-'+id+'-model').inputValue(),model);
+   const key=page.locator('#set-qwen-'+id+'-key');
+   await key.fill('dummy');
+   await page.locator('#set-qwen-'+id+'-url').selectOption({label:'新加坡'});
+   await page.locator('#'+id+'-cfg-qwen button').click();
+   await page.locator('#set-qwen-'+id+'-key:enabled').waitFor();
+   assert.equal(await key.inputValue(),'');
+ }
  await page.locator('#set-translator-engine').selectOption('openai-compat');
  await page.locator('#set-trans-key').fill('dummy');
  await page.locator('[data-trans-preset=deepseek]').click();
  await page.waitForTimeout(200);
  assert.equal(await page.locator('#set-trans-key').inputValue(),'');
+ assert.equal(await page.locator('option[value="whisper-api"],option[value="whisper-1"]').count(),0);
+ assert.equal(await page.locator('option').filter({hasText:/^千问AI$/}).count(),3);
+ await page.evaluate(async()=>{
+   let listener;
+   Object.assign(chrome.runtime,{id:'test',onMessage:{addListener:f=>listener=f},sendMessage:async()=>({})});
+   await import('/src/content/overlay.js');
+   const send=(type,fields={})=>listener({type,...fields},{},()=>{});
+   send('OVERLAY_SHOW');
+   const root=document.querySelector('#tabsub-floating-subtitle-host').shadowRoot.querySelector('.ts-root');
+   const visible=()=>getComputedStyle(root).display!=='none';
+   send('OVERLAY_STATUS',{captureStatus:'paused'});
+   if(visible()) throw Error('empty pause placeholder');
+   send('OVERLAY_STATUS',{captureStatus:'listening'});
+   send('OVERLAY_SUBTITLE',{finals:[{original:'テスト'}]});
+   send('OVERLAY_STATUS',{captureStatus:'paused'});
+   if(!visible() || !root.textContent.includes('テスト')) throw Error('pause lost original');
+   send('OVERLAY_SUBTITLE',{finals:[{original:'テスト',translated:'测试'}]});
+   if(!visible() || !root.textContent.includes('测试') || !root.textContent.includes('テスト')) throw Error('pause lost captions');
+   send('OVERLAY_STATUS',{captureStatus:'seeking'});
+   if(visible()) throw Error('seek retained captions');
+   send('OVERLAY_HIDE');
+   send('OVERLAY_STATUS',{captureStatus:'paused'});
+   if(visible()) throw Error('pause revived hidden captions');
+ });
  await page.goto('https://tabsub.test/src/offscreen/offscreen.html');
  await page.evaluate(async()=>{
    const phases = window.phases = [];

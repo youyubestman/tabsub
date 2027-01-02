@@ -1,3 +1,4 @@
+import { qwenChatConfig } from '../shared/qwen.js';
 import { isLocalUrl } from '../shared/storage.js';
 import { ANALYZER_ENGINES, getTargetLangInfo } from '../shared/constants.js';
 
@@ -13,6 +14,10 @@ function normalizeChatEndpoint(baseUrl) {
  */
 export function resolveOpenAIConfig(settings) {
   if (!settings) return null;
+  if (settings.analyzerEngine === ANALYZER_ENGINES.QWEN) {
+    const cfg = qwenChatConfig(settings,'qwenAnalyze');
+    return cfg.apiKey ? cfg : null;
+  }
 
   const analyzeUrl = (settings.analyzeBaseUrl || '').trim();
   const analyzeKey = (settings.analyzeApiKey || '').trim();
@@ -61,18 +66,6 @@ export function resolveOpenAIConfig(settings) {
     return {
       endpoint: normalizeChatEndpoint(oaiRtUrl),
       apiKey: oaiRtKey,
-      model: 'gpt-4o-mini',
-      label: 'gpt-4o-mini',
-    };
-  }
-
-  // Reuse Whisper API key if it points to OpenAI
-  const whisperKey = (settings.whisperApiKey || '').trim();
-  const whisperUrl = (settings.whisperBaseUrl || '').trim();
-  if (whisperKey && /^https:\/\/api\.openai\.com\//i.test(whisperUrl)) {
-    return {
-      endpoint: normalizeChatEndpoint(whisperUrl),
-      apiKey: whisperKey,
       model: 'gpt-4o-mini',
       label: 'gpt-4o-mini',
     };
@@ -297,7 +290,11 @@ async function analyzeViaOpenAI(config, prompts, signal) {
     ],
   };
 
-  // Request JSON mode on official OpenAI / DeepSeek / Ollama where widely supported
+  if (config.qwen) {
+    body.enable_thinking = false;
+    body.response_format = {type:'json_object'};
+    body.max_tokens = 2048;
+  }
   const started = performance.now();
   const res = await fetch(config.endpoint, { redirect: 'error',
     method: 'POST',
@@ -307,6 +304,7 @@ async function analyzeViaOpenAI(config, prompts, signal) {
   });
 
   if (!res.ok) {
+    if (config.qwen) throw Error('千问AI分析 HTTP ' + res.status + '，请检查地域、密钥、模型和额度');
     let detail = '';
     try {
       const j = await res.json();
@@ -445,7 +443,7 @@ export async function analyzeSubtitleSentence({
     } catch (err) {
       if (err?.message === 'CURRENT_NO_CHROME_LM') {
         throw new Error(
-          '当前 Chrome 未启用内置端侧语言模型（LanguageModel / Gemini Nano）。请在「设置 → AI 词汇与语法分析」中配置 OpenAI / DeepSeek / 本地 Ollama 接口。'
+          '当前 Chrome 未启用内置端侧语言模型（LanguageModel / Gemini Nano）。请在「设置 → AI 词汇与语法分析」中配置千问AI / OpenAI / DeepSeek / 本地 Ollama 接口。'
         );
       }
       throw err;
@@ -454,10 +452,11 @@ export async function analyzeSubtitleSentence({
 
   const openaiConfig = resolveOpenAIConfig(settings);
 
-  if (mode === ANALYZER_ENGINES.OPENAI_COMPAT) {
+  if (mode === ANALYZER_ENGINES.QWEN && !openaiConfig) throw Error('请先授权千问AI分析地址并填写 API Key');
+  if (mode === ANALYZER_ENGINES.OPENAI_COMPAT || mode === ANALYZER_ENGINES.QWEN) {
     if (!openaiConfig) {
       throw new Error(
-        '尚未配置分析 API Key。请前往「设置 → AI 词汇与语法分析」填写 OpenAI / DeepSeek / 本地 Ollama 配置。'
+        '尚未配置分析 API Key。请前往「设置 → AI 词汇与语法分析」填写千问AI / OpenAI / DeepSeek / 本地 Ollama 配置。'
       );
     }
     const res = await analyzeViaOpenAI(openaiConfig, prompts, signal);
@@ -488,7 +487,7 @@ export async function analyzeSubtitleSentence({
   } catch (err) {
     if (err?.message === 'CURRENT_NO_CHROME_LM') {
       throw new Error(
-        '尚未配置 AI 分析接口，且当前 Chrome 未开启端侧 Gemini Nano。请前往「设置 → AI 词汇与语法分析」填写 OpenAI / DeepSeek Key 或选择本地 Ollama。'
+        '尚未配置 AI 分析接口，且当前 Chrome 未开启端侧 Gemini Nano。请前往「设置 → AI 词汇与语法分析」填写千问AI / OpenAI / DeepSeek Key 或选择本地 Ollama。'
       );
     }
     throw err;

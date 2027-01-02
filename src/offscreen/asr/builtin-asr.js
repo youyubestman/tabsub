@@ -36,7 +36,7 @@ export class ChromeBuiltinAsrEngine {
     this.cancelled = false;
     const SpeechRec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
     if (!SpeechRec) {
-      throw new Error('当前浏览器不支持 Web Speech API（SpeechRecognition），请切换至 Deepgram 或 Whisper 引擎。');
+      throw new Error('当前浏览器不支持 Web Speech API（SpeechRecognition），请切换至 千问AI 或 OpenAI Realtime 引擎。');
     }
 
     const lang = this.getResolvedLang();
@@ -80,7 +80,7 @@ export class ChromeBuiltinAsrEngine {
             detail: '当前设备暂不支持端侧识别',
           });
           throw new Error(
-            `当前设备或 Chrome 版本暂不支持 ${lang} 端侧本地语音识别（需要桌面版 Chrome 139+）。请取消勾选「强制端侧本地处理」，或在设置中切换至 Deepgram / Whisper 引擎。`
+            `当前设备或 Chrome 版本暂不支持 ${lang} 端侧本地语音识别（需要桌面版 Chrome 139+）。请取消勾选「强制端侧本地处理」，或在设置中切换至 千问AI / OpenAI Realtime 引擎。`
           );
         }
       } catch (err) {
@@ -234,7 +234,7 @@ export class ChromeBuiltinAsrEngine {
       if (errCode === 'language-not-supported') {
         this.running = false;
         this.onError?.(
-          `Chrome 内置识别暂不支持语种 ${lang} 或缺少本地语言包。请在侧边栏安装语言包，或切换至 Deepgram / Whisper 引擎。`,
+          `Chrome 内置识别暂不支持语种 ${lang} 或缺少本地语言包。请在侧边栏安装语言包，或切换至 千问AI / OpenAI Realtime 引擎。`,
           true
         );
         return;
@@ -243,7 +243,7 @@ export class ChromeBuiltinAsrEngine {
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
         this.running = false;
         this.onError?.(
-          'Chrome 语音识别权限被拒绝（not-allowed）。请检查 Chrome 权限设置或切换至 Deepgram / Whisper 引擎。',
+          'Chrome 语音识别权限被拒绝（not-allowed）。请检查 Chrome 权限设置或切换至 千问AI / OpenAI Realtime 引擎。',
           true
         );
         return;
@@ -297,7 +297,7 @@ export class ChromeBuiltinAsrEngine {
       const msg = err?.message || String(err);
       if (err instanceof TypeError || msg.includes('parameter') || msg.includes('argument')) {
         throw new Error(
-          '当前 Chrome 版本暂不支持 SpeechRecognition.start(audioTrack)（需要 Chrome 135+，端侧离线模式需要 139+）。请升级 Chrome，或在设置中切换至 Deepgram / Whisper API。'
+          '当前 Chrome 版本暂不支持 SpeechRecognition.start(audioTrack)（需要 Chrome 135+，端侧离线模式需要 139+）。请升级 Chrome，或在设置中切换至 千问AI / OpenAI Realtime API。'
         );
       }
       throw new Error(`启动 Chrome 内置语音识别失败: ${msg}`);

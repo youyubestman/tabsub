@@ -25,7 +25,7 @@ export function mergeSettings(saved) {
   if (!saved || typeof saved !== 'object') {
     return structuredClone(DEFAULT_SETTINGS);
   }
-  return {
+  const merged = {
     ...DEFAULT_SETTINGS,
     ...saved,
     overlayStyle: {
@@ -33,6 +33,39 @@ export function mergeSettings(saved) {
       ...(saved.overlayStyle || {}),
     },
   };
+  // Old builds saved the previous provider's defaults even for unused engines.
+  // Keep any old secret scoped to its original vault entry, never auto-forward it.
+  delete merged.glossary;
+  delete merged.pricePerMillion;
+  const mode = saved.qwenMode === 'dual' ? 'fast' : saved.qwenMode;
+  const validMode = ['fast','precise'].includes(mode);
+  merged.qwenMode = validMode ? mode : DEFAULT_SETTINGS.qwenMode;
+  if (['deepgram','whisper-api'].includes(saved.asrEngine) ||
+      (saved.asrEngine === 'qwen-asr' && !validMode)) {
+    merged.asrEngine = DEFAULT_SETTINGS.asrEngine;
+    merged.chromeAsrProcessLocally = true;
+    if (merged.sourceLang === 'auto') merged.sourceLang = DEFAULT_SETTINGS.sourceLang;
+  }
+  if (merged.openaiRealtimeModel === 'whisper-1') {
+    merged.openaiRealtimeModel = DEFAULT_SETTINGS.openaiRealtimeModel;
+    if (saved.asrEngine === 'openai-realtime') {
+      merged.asrEngine = DEFAULT_SETTINGS.asrEngine;
+      merged.chromeAsrProcessLocally = true;
+      if (merged.sourceLang === 'auto') merged.sourceLang = DEFAULT_SETTINGS.sourceLang;
+    }
+  }
+  for (const key of Object.keys(merged)) if (key.startsWith('whisper')) delete merged[key];
+  for (const field of ['deepgramApiKey','deepgramModel','qwenBaseUrl','qwenApiKey','qwenModel']) delete merged[field];
+  for (const service of ['qwen4','qwenTranslate','qwenAnalyze']) {
+    const base = service + 'BaseUrl';
+    const previous = saved[base];
+    if (!previous || /^https:\/\/([a-z0-9-]+\.)+aliyuncs\.com(\/|$)/i.test(previous)) {
+      const singapore = /dashscope-intl\.|ap-southeast-1\./.test(previous || '');
+      merged[base] = DEFAULT_SETTINGS[base].replace('cn-beijing', singapore ? 'ap-southeast-1' : 'cn-beijing');
+      merged[service + 'ApiKey'] = '';
+    }
+  }
+  return merged;
 }
 
 export async function loadSettings() {
@@ -46,7 +79,7 @@ export async function loadSettings() {
   return settings;
 }
 
-const services = ['openaiRealtime', 'whisper', 'translate', 'analyze'];
+const services = ['openaiRealtime', 'qwenTranslate', 'qwenAnalyze', 'qwen4', 'translate', 'analyze'];
 
 export function isLocalUrl(value) {
   try {
@@ -95,6 +128,8 @@ async function commit(partialOrFull, site) {
   }
   delete next.keyTargets;
   const vault = (await chrome.storage.local.get('providerKeys')).providerKeys || {};
+  delete vault.qwen;
+  delete vault.whisper;
   for (const service of services) {
     const base = service + 'BaseUrl', key = service + 'ApiKey';
     if (!(base in partialOrFull || key in partialOrFull)) continue;
