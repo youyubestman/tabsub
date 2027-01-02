@@ -4,7 +4,9 @@
 
 Watch a lecture with captions in two languages, pause on a difficult sentence, then jump back to hear it again. TabSub listens to audio from the Chrome tab you select and keeps a searchable transcript beside the video.
 
-**[Download v1.3.5 ZIP](https://github.com/youyubestman/tabsub/releases/download/v1.3.5/TabSub-1.3.5.zip)** · [Privacy policy](https://tabsub-privacy.burlybrass512.chatgpt.site)
+**[Install TabSub from the Chrome Web Store](https://chromewebstore.google.com/detail/ommembfohldaejfkjjpmofkieamgcpbf?hl=en)** · [Download v1.3.5 ZIP](https://github.com/youyubestman/tabsub/raw/refs/heads/main/release/1.3.5/TabSub-1.3.5.zip) · [Privacy policy](https://tabsub-privacy.burlybrass512.chatgpt.site)
+
+**Manual ZIP installation**
 
 Unzip the download, open `chrome://extensions/`, enable **Developer mode**, choose **Load unpacked**, and select the folder containing `manifest.json`. Keep that folder in place.
 
