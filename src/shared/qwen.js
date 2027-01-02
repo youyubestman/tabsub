@@ -1,5 +1,14 @@
 // A single authorized Qianwen AI region serves both native 千问AI protocols.
-export const isStreaming = mode => mode === 'fast';
+export const isStreaming = mode => mode === 'fast' || mode === 'live';
+export const isLiveTranslation = settings =>
+  settings.asrEngine === 'qwen-asr' && settings.qwenMode === 'live';
+
+export function qwenSocket(settings) {
+  const {ws} = qwen4Endpoints(settings.qwen4BaseUrl);
+  return isLiveTranslation(settings)
+    ? new URL('/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime',ws).href
+    : ws;
+}
 
 export function qwen4Endpoints(base) {
   const url = new URL(base);

@@ -38,7 +38,7 @@ export function mergeSettings(saved) {
   delete merged.glossary;
   delete merged.pricePerMillion;
   const mode = saved.qwenMode === 'dual' ? 'fast' : saved.qwenMode;
-  const validMode = ['fast','precise'].includes(mode);
+  const validMode = ['fast','precise','live'].includes(mode);
   merged.qwenMode = validMode ? mode : DEFAULT_SETTINGS.qwenMode;
   if (['deepgram','whisper-api'].includes(saved.asrEngine) ||
       (saved.asrEngine === 'qwen-asr' && !validMode)) {

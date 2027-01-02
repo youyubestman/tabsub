@@ -1,4 +1,6 @@
-import { isStreaming } from '../shared/qwen.js';
+import { NanoTranslator } from './translator/nano.js';
+import { QwenLiveEngine } from './asr/qwen-live.js';
+import { isLiveTranslation, isStreaming } from '../shared/qwen.js';
 import { QwenStreamingEngine } from './asr/qwen-streaming.js';
 import { RequestTimer, FirstTextTimer } from './latency.js';
 import { TranslationScheduler } from './translator/scheduler.js';
@@ -104,6 +106,7 @@ function sendModelProgress(progress) {
 }
 
 function createTranslator(settings) {
+  if (isLiveTranslation(settings)) return null;
   const onWarning = (warnText) => sendError(warnText, false);
   const onProgress = (info) => sendModelProgress(info);
   if (
@@ -115,6 +118,7 @@ function createTranslator(settings) {
   if ([TRANSLATOR_ENGINES.OPENAI_COMPAT, TRANSLATOR_ENGINES.QWEN].includes(settings.translatorEngine)) {
     return new OpenAICompatTranslator(settings, onWarning, usage, translation);
   }
+  if (settings.translatorEngine === TRANSLATOR_ENGINES.NANO) return new NanoTranslator(onWarning);
   return new ChromeBuiltinTranslator(onWarning, onProgress);
 }
 
@@ -181,6 +185,9 @@ function createAsrEngine(settings) {
     mediaStream,
     sessionStartTime,
     requestTimer: asrRequest,
+    onTranslation: current((itemId, translated) => sendMsg({
+      type:MSG.OFFSCREEN_TRANSLATION, id:id + ':' + itemId, translated, isFinal:true,
+    })),
     onTranscript: current(item => {
       if (!suspended && ((settings.asrEngine === ASR_ENGINES.QWEN && isStreaming(settings.qwenMode)) ||
           settings.asrEngine === ASR_ENGINES.OPENAI_REALTIME)) {
@@ -200,6 +207,7 @@ function createAsrEngine(settings) {
     return new OpenAIRealtimeAsrEngine(common);
   }
   if (settings.asrEngine === ASR_ENGINES.QWEN) {
+    if (isLiveTranslation(settings)) return new QwenLiveEngine(common);
     return isStreaming(settings.qwenMode) ? new QwenStreamingEngine(common) : new QwenAsrEngine(common);
   }
   return new ChromeBuiltinAsrEngine(common);
@@ -220,9 +228,9 @@ function handleTranscriptFromAsr(item) {
   sendMsg({
     type: MSG.OFFSCREEN_TRANSCRIPT,
     id: item.id,
-    sourceLang: currentSettings.sourceLang,
+    sourceLang: isLiveTranslation(currentSettings) ? 'auto' : currentSettings.sourceLang,
     original: item.original,
-    translated: '',
+    translated: item.translated || '',
     isFinal: item.isFinal,
     startOffsetMs: item.startOffsetMs,
     endOffsetMs: item.endOffsetMs,
@@ -256,7 +264,7 @@ function scheduleInterimTranslate(id, text) {
   const trimmed = (text || '').trim();
   if (!trimmed || trimmed === lastInterimTranslatedText) return;
 
-  const isLocal = currentSettings.translatorEngine === TRANSLATOR_ENGINES.CHROME_BUILTIN;
+  const isLocal = [TRANSLATOR_ENGINES.CHROME_BUILTIN, TRANSLATOR_ENGINES.NANO].includes(currentSettings.translatorEngine);
   const minInterval = isLocal ? 380 : 950;
   const elapsed = Date.now() - lastInterimTranslateAt;
 
@@ -295,7 +303,7 @@ async function translateAndDispatch(id, text, isFinal, signal) {
       signal,
     });
     if (!isRunning || !translated || active !== scheduler || signal?.aborted) return;
-    if (isFinal && currentSettings.translatorEngine === TRANSLATOR_ENGINES.CHROME_BUILTIN) {
+    if (isFinal && [TRANSLATOR_ENGINES.CHROME_BUILTIN, TRANSLATOR_ENGINES.NANO].includes(currentSettings.translatorEngine)) {
       metrics.translateMs = Math.round(performance.now() - started);
       report();
     }
@@ -408,6 +416,7 @@ async function applySettingsHotUpdate(newSettings) {
     prev.openaiRealtimePrompt !== newSettings.openaiRealtimePrompt ||
     prev.openaiRealtimeSilenceMs !== newSettings.openaiRealtimeSilenceMs ||
     (newSettings.asrEngine === ASR_ENGINES.QWEN && (
+      (isLiveTranslation(newSettings) && prev.targetLang !== newSettings.targetLang) ||
       prev.qwenMode !== newSettings.qwenMode ||
       prev.qwen4BaseUrl !== newSettings.qwen4BaseUrl ||
       prev.qwen4ApiKey !== newSettings.qwen4ApiKey ||
@@ -417,6 +426,7 @@ async function applySettingsHotUpdate(newSettings) {
 
   // Rebuild translator if translation engine or display mode changed
   const translatorChanged =
+    isLiveTranslation(prev) !== isLiveTranslation(newSettings) ||
     prev.sourceLang !== newSettings.sourceLang ||
     prev.targetLang !== newSettings.targetLang ||
     prev.translatorEngine !== newSettings.translatorEngine ||

@@ -1,3 +1,4 @@
+import { isLiveTranslation } from '../shared/qwen.js';
 import { bindQwenAuth } from './qwen-auth.js';
 import { details, replayAt, transition } from './follow.js';
 import { isPlaybackSuspended, WINDOW_SIZE, MSG, DISPLAY_MODES } from '../shared/constants.js';
@@ -43,7 +44,7 @@ const state = {
 
 let watcher = null, player = {}, overlayFloor = 0, replay = null, replayTimer;
 let playerTasks = Promise.resolve(), languages = '';
-const pair = settings => [settings.sourceLang,settings.targetLang,settings.translatorEngine].join('|');
+const pair = settings => [settings.sourceLang,settings.targetLang,isLiveTranslation(settings) ? 'qwen-live' : settings.translatorEngine].join('|');
 function saveLive() {
   const {sessionStartTime,targetTabId,targetTabTitle,targetTabUrl,privateTab} = state;
   return chrome.storage.session.set({live:{sessionStartTime,targetTabId,targetTabTitle,targetTabUrl,

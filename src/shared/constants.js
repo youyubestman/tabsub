@@ -54,6 +54,7 @@ export const ASR_ENGINES = {
 };
 
 export const TRANSLATOR_ENGINES = {
+  NANO: 'gemini-nano',
   CHROME_BUILTIN: 'chrome-builtin',
   QWEN: 'qwen',
   OPENAI_COMPAT: 'openai-compat',

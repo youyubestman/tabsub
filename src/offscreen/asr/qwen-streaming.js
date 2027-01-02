@@ -1,17 +1,17 @@
 import { languageHints } from './qwen-asr.js';
-import { qwen4Endpoints } from '../../shared/qwen.js';
+import { qwenSocket } from '../../shared/qwen.js';
 
 const RATE = 16000;
 const SAMPLES_MS = RATE / 1000;
 
 export class QwenStreamingEngine {
-  constructor({settings, sessionStartTime, onTranscript, onError, onStatus}) {
-    Object.assign(this,{settings,sessionStartTime,onTranscript,onError,onStatus});
+  constructor({settings, sessionStartTime, onTranscript, onTranslation, onError, onStatus}) {
+    Object.assign(this,{settings,sessionStartTime,onTranscript,onTranslation,onError,onStatus});
     this.attempt = 0;
   }
 
   async start() {
-    this.url = qwen4Endpoints(this.settings.qwen4BaseUrl).ws;
+    this.url = qwenSocket(this.settings);
     if (!this.settings.qwen4ApiKey?.trim()) throw Error('请先授权地址并填写千问AI API Key');
     if (!this.stopped && !this.ending) this.connect();
   }
@@ -35,19 +35,32 @@ export class QwenStreamingEngine {
           socket.onopen = () => {
             if (task !== this.task) return;
             this.release(task);
-            this.command(task,'run-task',{
-              task_group:'audio', task:'asr', function:'recognition',
-              model:'qwen-audio-4-asr-streaming',
-              parameters:{format:'pcm', sample_rate:RATE, intermediate_result_enabled:true,
-                max_sentence_silence:this.settings.qwenSilenceMs || 500,
-                ...languageHints(this.settings.sourceLang)}, input:{},
-            });
+            this.configure(task);
           };
           socket.onmessage = event => this.receive(task,event.data);
           socket.onerror = socket.onclose = () => this.failed(task,'千问AI连接失败，请检查地域、密钥及网络');
         } catch { this.failed(task,'无法打开千问AI流式连接',true); }
       });
     } catch { this.failed(task,'无法申请千问AI握手授权',true); }
+  }
+
+  configure(task) {
+    this.command(task,'run-task',{
+      task_group:'audio', task:'asr', function:'recognition',
+      model:'qwen-audio-4-asr-streaming',
+      parameters:{format:'pcm', sample_rate:RATE, intermediate_result_enabled:true,
+        max_sentence_silence:this.settings.qwenSilenceMs || 500,
+        ...languageHints(this.settings.sourceLang)}, input:{},
+    });
+  }
+
+  ready(task,label) {
+    if (task.ready) return;
+    clearTimeout(task.timeout);
+    task.ready = true;
+    this.onStatus('listening', label);
+    for (const chunk of task.queued.splice(0)) this.sendAudio(task,chunk);
+    if (this.ending && task === this.task) this.endTask(task);
   }
 
   command(task,action,payload) {
@@ -64,12 +77,7 @@ export class QwenStreamingEngine {
     if (header?.task_id !== task.id) return;
     switch (header.event) {
       case 'task-started':
-        if (task.ready) return;
-        clearTimeout(task.timeout);
-        task.ready = true;
-        this.onStatus('listening', '千问AI 极速识别中');
-        for (const chunk of task.queued.splice(0)) this.sendAudio(task,chunk);
-        if (this.ending && task === this.task) this.endTask(task);
+        this.ready(task,'千问AI 极速识别中');
         break;
       case 'result-generated':
         if (task.ready) this.result(task,msg.payload?.output?.sentence);
@@ -93,10 +101,12 @@ export class QwenStreamingEngine {
     return false;
   }
 
+  audioPayload(buffer) { return buffer; }
+
   sendAudio(task,{buffer,offset}) {
     if (task !== this.task) return false;
     if (task.socket.bufferedAmount > RATE * 6) return this.failed(task,'千问AI音频发送积压');
-    try { task.socket.send(buffer); }
+    try { task.socket.send(this.audioPayload(buffer)); }
     catch { return this.failed(task,'千问AI音频发送失败'); }
     task.offset ??= offset;
     task.samples += buffer.byteLength / 2;

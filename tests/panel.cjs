@@ -133,7 +133,7 @@ const assert = require('node:assert/strict');
  await page.locator('#set-asr-engine').selectOption('qwen-asr');
  await page.locator('#asr-cfg-qwen').waitFor({state:'visible'});
  assert.equal(await page.locator('#glossary,#price').count(),0);
- assert.deepEqual(await page.locator('#set-qwen-mode option').allTextContents(),['极速模式','精准模式']);
+ assert.deepEqual(await page.locator('#set-qwen-mode option').allTextContents(),['极速模式','精准模式','实时同传模式']);
  for (const mode of ['fast','precise']) {
    await page.locator('#set-qwen-mode').selectOption(mode);
    await page.locator('#qwen-native').waitFor({state:'visible'});
@@ -144,6 +144,31 @@ const assert = require('node:assert/strict');
      await page.locator('#qwen-native button').click();
    }
  }
+ await page.evaluate(()=>{
+   Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
+     availability:async()=> 'downloadable',
+     create:async()=>({prompt:async()=> '早上好',destroy(){}}),
+   }});
+ });
+ const translation = page.locator('#set-translator-engine');
+ await translation.selectOption('gemini-nano');
+ await page.locator('#nano-test:enabled').waitFor();
+ assert.equal(await page.locator('#nano-test').innerText(),'下载并试译');
+ await page.locator('#nano-test').click();
+ await page.locator('#nano-status').filter({hasText:'早上好'}).waitFor();
+ await page.locator('#set-qwen-mode').selectOption('live');
+ await page.locator('#live-note').waitFor();
+ assert.equal(await translation.isDisabled(),true);
+ assert.equal(await translation.inputValue(),'live');
+ assert.equal(await page.locator('#quick-source-lang').inputValue(),'auto');
+ assert.equal(await page.locator('#quick-source-lang').isDisabled(),true);
+ assert.equal(await page.locator('#set-translate-interim').isVisible(),false);
+ assert.equal(await page.locator('#set-qwen-silence').isVisible(),false);
+ assert.equal(await page.locator('#trans-cfg-nano').isVisible(),false);
+ await page.locator('#set-qwen-mode').selectOption('fast');
+ await page.locator('#trans-cfg-nano').waitFor();
+ assert.equal(await translation.inputValue(),'gemini-nano');
+ assert.equal(await translation.isEnabled(),true);
  for (const [id,engine,model] of [['trans','translator','qwen-flash'],['analyze','analyzer','qwen-plus']]) {
    await page.locator('#set-'+engine+'-engine').selectOption('qwen');
    await page.locator('#'+id+'-cfg-qwen').waitFor({state:'visible'});

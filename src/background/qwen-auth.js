@@ -1,5 +1,5 @@
 import { loadSettings } from '../shared/storage.js';
-import { isStreaming, qwen4Endpoints } from '../shared/qwen.js';
+import { isStreaming, qwenSocket } from '../shared/qwen.js';
 
 // Offscreen documents have chrome.runtime only. Never expose the key in a
 // WebSocket URL. A short-lived session rule applies only to our own handshake.
@@ -30,7 +30,7 @@ export function bindQwenAuth(port) {
   serialize(async () => {
     const cfg = await loadSettings();
     const key = cfg.qwen4ApiKey?.trim();
-    const ws = qwen4Endpoints(cfg.qwen4BaseUrl).ws;
+    const ws = qwenSocket(cfg);
     if (closed) return;
     if (!key || cfg.asrEngine !== 'qwen-asr' || !isStreaming(cfg.qwenMode) ||
         !await chrome.permissions.contains({origins:[new URL(ws).origin + '/*']})) {

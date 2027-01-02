@@ -14,7 +14,8 @@ export class TranslationScheduler {
     if (options.signal) signals.push(options.signal);
     const signal = AbortSignal.any(signals);
     return new Promise(resolve => {
-      const task = {text, options:{...options, signal}, resolve};
+      const previous = this.engine.contextFor?.(text,options);
+      const task = {text, options:{...options, signal, previous}, resolve};
       this.queue.push(task);
       signal.addEventListener('abort', () => {
         const idx = this.queue.indexOf(task);
@@ -31,7 +32,7 @@ export class TranslationScheduler {
     this.active++;
     try {
       if (options.signal.aborted) return resolve('');
-      const key = JSON.stringify([options.sourceLang, options.targetLang, options.isFinal, text]);
+      const key = JSON.stringify([options.sourceLang, options.targetLang, options.isFinal, options.previous, text]);
       if (this.cache.has(key)) return resolve(this.cache.get(key));
       const value = await this.engine.translate(text, options);
       if (value && !options.signal.aborted) {

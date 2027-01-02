@@ -340,6 +340,7 @@
               <select id="set-qwen-mode">
                 <option value="fast">极速模式</option>
                 <option value="precise">精准模式</option>
+                <option value="live">实时同传模式</option>
               </select>
             </label>
             <div id="qwen-native">
@@ -355,7 +356,7 @@
                 <input type="password" id="set-qwen4-key" autocomplete="off" placeholder="对应地域的千问AI密钥" />
               </label>
             </div>
-            <div class="two-col">
+            <div class="two-col" id="qwen-segments">
               <label id="qwen-duration" class="field">最长片段（秒）
                 <input type="number" id="set-qwen-max-sec" min="3" max="20" />
               </label>
@@ -374,13 +375,21 @@
           <label class="field">
             <span>选择翻译引擎</span>
             <select id="set-translator-engine">
+              <option value="live" hidden disabled>千问AI 实时同传（自动）</option>
               <option value="chrome-builtin">Chrome 内置端侧翻译（默认 · 免费免 Key）</option>
+              <option value="gemini-nano">Gemini Nano（本地翻译）</option>
               <option value="qwen">千问AI</option>
               <option value="openai-compat">OpenAI 兼容模型（OpenAI / DeepSeek / Ollama）</option>
               <option value="disabled">关闭翻译（仅显示原语言字幕）</option>
             </select>
           </label>
 
+          <p class="hint is-hidden" id="live-note">原文和译文由千问AI同时返回。已暂停独立翻译，退出同传后恢复之前的选择。</p>
+          <div id="trans-cfg-nano" class="sub-panel is-hidden">
+            <p class="hint">通过 Chrome Prompt API 在本机翻译。首次使用可能需要下载模型，语言支持取决于设备。不可用时不会切换到云端翻译。</p>
+            <p id="nano-status" class="hint" role="status"></p>
+            <button type="button" class="mini-btn is-accent" id="nano-test" disabled>本地试译</button>
+          </div>
           <label class="checkbox-row">
             <input type="checkbox" id="set-translate-interim" />
             <span>同步翻译正在说出的临时字幕（关闭后仅在整句确认时翻译，更省额度）</span>

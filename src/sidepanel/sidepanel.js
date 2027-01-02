@@ -1,3 +1,4 @@
+import { isLiveTranslation } from '../shared/qwen.js';
 import { toggleCapture, renderCapture, renderDisplayModeButtons, updateAudioMeter } from './capture-controls.js';
 import { upsertTranscript } from './state.js';
 import {
@@ -116,7 +117,7 @@ const modelManager = new LocalModelManager({
   onChange: () => {
     populateLanguageSelects();
     if (settings) {
-      $('quick-source-lang').value = settings.sourceLang;
+      $('quick-source-lang').value = isLiveTranslation(settings) ? 'auto' : settings.sourceLang;
       $('quick-target-lang').value = settings.targetLang;
     }
     renderGlobalProgress();
@@ -157,6 +158,7 @@ async function init() {
 
   settings = await loadSiteSettings();
   hydrateSettingsForm();
+  updateEngineSubpanels();
   renderAllState();
   await modelManager.scanAll(settings);
 }
@@ -447,7 +449,7 @@ function renderModelBanner() {
     asrStatus === 'downloadable' &&
     !asrBusy;
 
-  const needsTransDownload =
+  const needsTransDownload = !isLiveTranslation(settings) &&
     settings.translatorEngine === TRANSLATOR_ENGINES.CHROME_BUILTIN &&
     settings.displayMode !== DISPLAY_MODES.ORIGINAL_ONLY &&
     transStatus === 'downloadable' &&
@@ -1397,11 +1399,13 @@ function bindEvents() {
   // Quick controls
   $('quick-source-lang').addEventListener('change', async (e) => {
     await persistSettings({ sourceLang: e.target.value });
+    updateEngineSubpanels();
     await modelManager.scanAll(settings);
   });
 
   $('quick-target-lang').addEventListener('change', async (e) => {
     await persistSettings({ targetLang: e.target.value });
+    updateEngineSubpanels();
     await modelManager.scanAll(settings);
   });
 
@@ -1570,6 +1574,7 @@ function bindEvents() {
 
   $('set-qwen-mode').onchange = async e => {
     await persistSettings({qwenMode:e.target.value});
+    renderModelBanner();
     updateEngineSubpanels();
   };
   $('set-qwen-trans-model').onchange = e => persistSettings({qwenTranslateModel:e.target.value.trim() || 'qwen-flash'});

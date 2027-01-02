@@ -41,7 +41,7 @@ Closing the panel or hiding captions leaves capture active. While paused, Chrome
 | Task | Options |
 | --- | --- |
 | Speech recognition | Chrome on-device by default, OpenAI Realtime or 千问AI |
-| Translation | Chrome on-device by default, an OpenAI-compatible chat endpoint or no translation |
+| Translation | Chrome Translator by default, Gemini Nano, 千问AI, an OpenAI-compatible chat endpoint or no translation |
 | Sentence analysis | Chrome LanguageModel where available, a configured API or automatic selection |
 
 Chrome model availability varies by device and language. For local services, start Ollama at `http://127.0.0.1:11434/v1` and select an installed model. Leave the key blank for local services without authentication.
@@ -50,14 +50,19 @@ Cloud recognition sends audio to the chosen provider. Translation and analysis c
 
 By default, regular windows save finalized captions, translations, page titles, URLs and timing locally in IndexedDB. Raw audio is not archived. Incognito sessions skip transcript history. Turning off history stops future saves. Select a saved session and click **清空** to delete it. Vocabulary and API keys are stored separately in local extension storage.
 
-## 千问AI speech recognition · local build 1.3.11
+## 千问AI speech recognition · local build 1.3.12
 
-Load the project folder or [unzip the 1.3.11 test build](release/1.3.11/TabSub-1.3.11.zip). The 1.3.5 ZIP above predates 千问AI support. In Settings, select **千问AI** and choose **识别模式**.
+Load the project folder or [unzip the 1.3.12 test build](release/1.3.12/TabSub-1.3.12.zip). The 1.3.5 ZIP above predates 千问AI support. In Settings, select **千问AI** and choose **识别模式**.
 
 | Mode | What happens |
 | --- | --- |
 | 极速模式 | Streams audio to `qwen-audio-4-asr-streaming` and shows interim captions. |
 | 精准模式 | Sends WAV segments to `qwen-audio-4-asr` after a pause or at the length limit. |
+| 实时同传模式 | One audio stream to `qwen3.8-livetranslate-flash-realtime` returns source captions and translated text. |
+
+**[Live translation](https://platform.qianwenai.com/docs/developer-guides/speech/realtime-translation)** detects the source language automatically. Set the target on the captions tab. Both Chinese variants use `zh`. The selected region receives audio including silence and the target language, even when only originals are displayed. This mode uses the speech key and may incur charges. It disables the separate translator until you switch back.
+
+**Local translation** — Under **双语实时翻译引擎**, select **Gemini Nano（本地翻译）**, then **下载并试译** to download and test or **本地试译** to test an installed model. Chrome checks the language pair and device. The [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) processes captions and the previous line locally. Unsupported pairs do not fall back to a cloud translator. Recognition and study have independent privacy settings.
 
 After upgrading, the former dual mode switches to **极速模式**. It streams audio once and skips the second WAV upload. The shared glossary and translation price settings have been removed.
 

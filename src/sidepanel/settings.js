@@ -1,4 +1,5 @@
-import { isStreaming, qwen4Endpoints } from '../shared/qwen.js';
+import { refreshNano } from './nano.js';
+import { isLiveTranslation, isStreaming, qwen4Endpoints } from '../shared/qwen.js';
 import { ASR_ENGINES, TRANSLATOR_ENGINES, ANALYZER_ENGINES } from '../shared/constants.js';
 import { renderDisplayModeButtons } from './capture-controls.js';
 const $ = id => document.getElementById(id);
@@ -65,7 +66,7 @@ export function bindEndpoints(save, getSettings, notify) {
 export function fillForm(settings) {
   if (!settings) return;
 
-  $('quick-source-lang').value = settings.sourceLang;
+  $('quick-source-lang').value = isLiveTranslation(settings) ? 'auto' : settings.sourceLang;
   $('quick-target-lang').value = settings.targetLang;
   $('toggle-overlay').checked = settings.showOverlay !== false;
   renderDisplayModeButtons(settings.displayMode);
@@ -95,7 +96,7 @@ export function fillForm(settings) {
     $('set-qwen-'+id+'-model').value = settings[service+'Model'];
   }
   // Translator
-  $('set-translator-engine').value = settings.translatorEngine;
+  $('set-translator-engine').value = isLiveTranslation(settings) ? 'live' : settings.translatorEngine;
   $('set-translate-interim').checked = settings.translateInterim !== false;
   $('set-trans-url').value = settings.translateBaseUrl || 'https://api.openai.com/v1';
   $('set-trans-key').value = settings.translateApiKey || '';
@@ -133,21 +134,33 @@ export function showEnginePanels(settings) {
   );
   $('asr-cfg-qwen').classList.toggle('is-hidden', settings.asrEngine !== ASR_ENGINES.QWEN);
   const mode = settings.qwenMode || 'precise';
+  const live = isLiveTranslation(settings);
+  $('quick-source-lang').disabled = live;
+  $('quick-source-lang').value = live ? 'auto' : settings.sourceLang;
+  $('qwen-segments').classList.toggle('is-hidden',live);
   $('qwen-duration').classList.toggle('is-hidden',isStreaming(mode));
   $('qwen-mode-note').textContent = ({
+    live:'qwen3.8-livetranslate-flash-realtime · 自动识别源语言，直接返回原文和译文。目标语言在实时字幕页设置。中文不区分简繁。',
     fast:'qwen-audio-4-asr-streaming · 持续发送音频，边说边显示。',
     precise:'qwen-audio-4-asr · 按停顿上传 WAV 音频，返回整句。',
   })[mode] || '';
 
-  $('trans-cfg-qwen').classList.toggle('is-hidden', settings.translatorEngine !== TRANSLATOR_ENGINES.QWEN);
+  const translator = live ? 'live' : settings.translatorEngine;
+  $('set-translator-engine').disabled = live;
+  $('set-translator-engine').value = translator;
+  $('set-translate-interim').closest('label').classList.toggle('is-hidden',live);
+  $('live-note').classList.toggle('is-hidden',!live);
+  $('trans-cfg-nano').classList.toggle('is-hidden',translator !== TRANSLATOR_ENGINES.NANO);
+  refreshNano(settings,translator === TRANSLATOR_ENGINES.NANO);
+  $('trans-cfg-qwen').classList.toggle('is-hidden', translator !== TRANSLATOR_ENGINES.QWEN);
   $('analyze-cfg-qwen').classList.toggle('is-hidden', settings.analyzerEngine !== ANALYZER_ENGINES.QWEN);
   $('trans-cfg-chrome').classList.toggle(
     'is-hidden',
-    settings.translatorEngine !== TRANSLATOR_ENGINES.CHROME_BUILTIN
+    translator !== TRANSLATOR_ENGINES.CHROME_BUILTIN
   );
   $('trans-cfg-openai').classList.toggle(
     'is-hidden',
-    settings.translatorEngine !== TRANSLATOR_ENGINES.OPENAI_COMPAT
+    translator !== TRANSLATOR_ENGINES.OPENAI_COMPAT
   );
 
   $('analyze-cfg-openai').classList.toggle(

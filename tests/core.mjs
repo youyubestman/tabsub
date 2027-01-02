@@ -457,6 +457,15 @@ test('handshake rule is scoped to this offscreen document and removed after use'
   port.onDisconnect.emit();
   await nextTurn();
   assert.deepEqual(writes[1],{removeRuleIds:[rule.id]});
+  const live={...q4,qwenMode:'live'};
+  chrome.storage.local.get=async key=>({[key]:live});
+  const livePort={...port,onDisconnect:eventSlot()};
+  bindQwenAuth(livePort);
+  await nextTurn();
+  assert.equal(writes[2].addRules[0].condition.urlFilter,'|'+qwenSocket(live)+'|');
+  livePort.onDisconnect.emit();
+  await nextTurn();
+  assert.deepEqual(writes[3],{removeRuleIds:[rule.id]});
 });
 
 async function openStream(t,qwenMode) {
@@ -610,4 +619,128 @@ test('removed Whisper models migrate to on-device capture',()=>{
     assert.equal(cfg.whisperApiKey,undefined);
     assert.equal(cfg.openaiRealtimeModel,DEFAULT_SETTINGS.openaiRealtimeModel);
   }
+});
+
+import {NanoTranslator,nanoOptions} from '../src/offscreen/translator/nano.js';
+import {qwenSocket} from '../src/shared/qwen.js';
+
+test('Nano uses the selected languages, isolates previews and never falls back to HTTP',async t=>{
+  const previous=globalThis.LanguageModel;
+  t.after(()=>{globalThis.LanguageModel=previous});
+  const network=t.mock.method(globalThis,'fetch',async()=>assert.fail('network'));
+  const options={sourceLang:'ja-JP',targetLang:'zh-Hans',signal:new AbortController().signal,isFinal:true};
+  const prompts=[],warnings=[];
+  let ready=false,closed=0;
+  globalThis.LanguageModel={
+    availability:async cfg=>{
+      assert.deepEqual(cfg.expectedInputs[0].languages,['en','ja']);
+      assert.deepEqual(cfg.expectedOutputs[0].languages,['zh-Hans']);
+      return ready?'available':'unavailable';
+    },
+    create:async cfg=>{
+      assert.deepEqual(cfg,nanoOptions(options));
+      return {destroy(){closed++},clone:async()=>({
+        prompt:async prompt=>{prompts.push(prompt);return ' 测试 '},destroy(){closed++},
+      })};
+    },
+  };
+  const translator=new NanoTranslator(msg=>warnings.push(msg));
+  assert.equal(await translator.translate('abc',options),'');
+  assert.equal(warnings.length,1);
+  ready=true;
+  assert.equal(await translator.translate('first',options),'测试');
+  await translator.translate('preview',{...options,isFinal:false});
+  await translator.translate('last',options);
+  assert.match(prompts[2],/"previous":"first"/);
+  assert.doesNotMatch(prompts[2],/preview/);
+  translator.destroy();
+  await nextTurn();
+  assert.equal(closed,4);
+  assert.equal(network.mock.callCount(),0);
+});
+
+test('live translation pairs overlapping IDs, bypasses text translation and drains the last line',async t=>{
+  let listener,worklet,port,socket;
+  const before={WebSocket:globalThis.WebSocket,AudioWorkletNode:globalThis.AudioWorkletNode};
+  const runtime=chrome.runtime;
+  t.after(()=>{Object.assign(globalThis,before);chrome.runtime=runtime});
+  const messages=[];
+  chrome.runtime={getURL:x=>x,sendMessage:async m=>messages.push(m),onMessage:{addListener:f=>listener=f},
+    connect:()=>port={onMessage:eventSlot(),onDisconnect:eventSlot(),disconnect(){}}};
+  const network=t.mock.method(globalThis,'fetch',async()=>assert.fail('duplicate translation'));
+  globalThis.AudioWorkletNode=class {
+    constructor(){this.port=worklet={}}
+    connect(){} disconnect(){}
+  };
+  globalThis.WebSocket=class {
+    constructor(url){socket=this;this.url=url;this.sent=[]}
+    send(s){this.sent.push(JSON.parse(s))}
+    close(){this.closed=true}
+    emit(type,fields={}){this.onmessage({data:JSON.stringify({type,...fields})})}
+  };
+  await import('../src/offscreen/offscreen.js?live');
+  const send=(type,patch={})=>new Promise(resolve=>listener({type,...patch},{},resolve));
+  const settings=mergeSettings({...q4,qwenMode:'live',translatorEngine:'qwen',qwenTranslateApiKey:'dummy'});
+  assert.equal(settings.qwenMode,'live');
+  const url=qwenSocket(settings);
+  assert.equal(url,'wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime');
+  const open=lang=>{
+    port.onMessage.emit({ws:url});
+    assert.equal(socket.url,url);
+    socket.onopen();
+    assert.deepEqual(socket.sent[0].session.output_modalities,['text']);
+    assert.equal(socket.sent[0].session.translation.language,lang);
+    worklet.onmessage({data:{pcm16:new Uint8Array([0,1]).buffer,rms:0.2}});
+    assert.equal(socket.sent.length,1);
+    socket.emit('session.updated');
+    assert.equal(socket.sent[1].audio,'AAE=');
+    assert.equal(socket.sent[1].type,'input_audio_buffer.append');
+  };
+  assert.ok((await send('OFFSCREEN_START',{settings})).ok);
+  open('zh');
+  const source='conversation.item.input_audio_transcription.';
+  for(const id of ['a','b']){
+    socket.emit('input_audio_buffer.speech_started',{item_id:id,audio_start_ms:0});
+    socket.emit(source+'delta',{item_id:id,delta:id});
+    socket.emit('conversation.item.created',{previous_item_id:id,item:{id:'t'+id,role:'assistant'}});
+  }
+  socket.emit('response.text.delta',{item_id:'tb',delta:'乙'});
+  socket.emit(source+'completed',{item_id:'a',transcript:'A'});
+  socket.emit(source+'completed',{item_id:'b',transcript:'B'});
+  socket.emit('response.text.done',{item_id:'ta',text:'甲'});
+  const finals=()=>messages.filter(m=>m.type==='OFFSCREEN_TRANSCRIPT'&&m.isFinal);
+  assert.deepEqual(finals().map(m=>[m.original,m.translated]),[['A',''],['B','乙']]);
+  assert.equal(messages.at(-1).id,finals()[0].id);
+  assert.equal(messages.at(-1).translated,'甲');
+  const old=socket;
+  await send('OFFSCREEN_UPDATE_SETTINGS',{settings:{...settings,targetLang:'en'}});
+  assert.ok(old.closed);
+  open('en');
+  await send('FOLLOW_PLAYBACK',{phase:'paused',playing:false});
+  assert.ok(socket.closed);
+  socket.emit(source+'completed',{item_id:'late',transcript:'ignored'});
+  await send('FOLLOW_PLAYBACK',{playing:true});
+  open('en');
+  const stop=send('OFFSCREEN_STOP');
+  await nextTurn();
+  assert.equal(socket.sent.at(-1).type,'session.finish');
+  socket.emit(source+'completed',{item_id:'tail',transcript:'末尾'});
+  socket.emit('conversation.item.created',{previous_item_id:'tail',item:{id:'end',role:'assistant'}});
+  socket.emit('response.text.done',{item_id:'end',text:'tail'});
+  socket.emit('session.finished');
+  await stop;
+  assert.equal(finals().length,3);
+  assert.equal(messages.find(m=>m.translated==='tail').id,finals()[2].id);
+  assert.equal(network.mock.callCount(),0);
+});
+
+test('Nano cache follows the preceding final sentence even for repeated subtitles',async()=>{
+  const contexts=[];
+  const nano=new NanoTranslator(assert.fail);
+  nano.translate=async(text,{previous})=>{ contexts.push(previous);return text };
+  const queue=new TranslationScheduler(nano);
+  const options={sourceLang:'en',targetLang:'ja',isFinal:true};
+  await Promise.all(['first','same','second','same'].map(text=>queue.translate(text,options)));
+  assert.deepEqual(contexts,['','first','same','second']);
+  queue.destroy();
 });
