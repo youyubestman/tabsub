@@ -4,7 +4,9 @@
 
 纯原生 JavaScript + Manifest V3（零构建依赖）开发的 Chrome 扩展：实时捕获当前标签页音频（YouTube、B站、播客、网页会议、在线课程等），在页面内叠加**可拖拽、支持全屏视频的双语悬浮字幕条**，并在 Chrome **侧边栏（Side Panel）**中实时记录、搜索和导出字幕。
 
-**[下载 v1.3.5 安装包](https://github.com/youyubestman/tabsub/raw/refs/heads/main/release/1.3.5/TabSub-1.3.5.zip)** · [隐私政策](https://tabsub-privacy.burlybrass512.chatgpt.site)
+**[从 Chrome 应用商店安装 TabSub](https://chromewebstore.google.com/detail/ommembfohldaejfkjjpmofkieamgcpbf?hl=zh-CN)** · [下载 v1.3.5 安装包](https://github.com/youyubestman/tabsub/raw/refs/heads/main/release/1.3.5/TabSub-1.3.5.zip) · [隐私政策](https://tabsub-privacy.burlybrass512.chatgpt.site)
+
+**手动安装 ZIP 包**
 
 下载并解压 ZIP，在 `chrome://extensions/` 开启「开发者模式」，点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
 
